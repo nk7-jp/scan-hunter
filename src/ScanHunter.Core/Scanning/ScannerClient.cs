@@ -1,0 +1,245 @@
+using NAPS2.Escl;
+using NAPS2.Escl.Client;
+
+namespace ScanHunter.Core.Scanning;
+
+public sealed class ScanException(string message, Exception? inner = null) : Exception(message, inner);
+
+public sealed record FoundScanner(string Name, string Host, int Port, string RootUrl);
+
+/// <summary>読み取り元（原稿台・ADF片面・ADF両面）ごとに選べる範囲。長さは 1/300 インチ。</summary>
+public sealed record SourceCaps(int MaxWidth, int MaxHeight, IReadOnlyList<int> Resolutions);
+
+public sealed record ScannerInfo(string Name, SourceCaps? Platen, SourceCaps? Feeder, SourceCaps? Duplex)
+{
+    public SourceCaps? CapsFor(PaperSource source, bool duplex) => source switch
+    {
+        PaperSource.Platen => Platen,
+        PaperSource.Feeder => duplex ? Duplex ?? Feeder : Feeder,
+        _ => Platen ?? Feeder,
+    };
+
+    public IReadOnlyList<int> AllResolutions =>
+        new[] { Platen, Feeder, Duplex }.OfType<SourceCaps>()
+            .SelectMany(c => c.Resolutions).Distinct().Order().ToList();
+}
+
+/// <summary>スキャナーから届いた1ページ。Data は本体が作った画像そのまま（補正なし）。</summary>
+public sealed record ScannedPage(byte[] Data, string ContentType, int Dpi, bool IsBack, bool FromFeeder);
+
+/// <summary>LAN 経由の標準方式 eSCL でスキャンする。メーカーのドライバーは要らない。</summary>
+public sealed class ScannerClient(Uri baseUri)
+{
+    private const int UnitsPerInch = 300;
+
+    public Uri BaseUri { get; } = baseUri;
+
+    public static ScannerClient ForHost(string host)
+    {
+        host = host.Trim();
+        if (host.Length == 0) throw new ScanException("スキャナーのIPアドレスを入れてください。");
+        if (!host.Contains("://")) host = "http://" + host;
+        if (!Uri.TryCreate(host, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+            throw new ScanException("スキャナーのIPアドレスの形が正しくありません。");
+        if (uri.AbsolutePath is "/" or "") uri = new Uri(uri, "/eSCL");
+        return new ScannerClient(uri);
+    }
+
+    public static ScannerClient For(FoundScanner s) =>
+        new(new UriBuilder("http", s.Host, s.Port, s.RootUrl.Trim('/')).Uri);
+
+    /// <summary>同じ LAN にある eSCL 対応スキャナーを探す。</summary>
+    public static async Task<IReadOnlyList<FoundScanner>> DiscoverAsync(TimeSpan duration, CancellationToken ct = default)
+    {
+        var found = new Dictionary<string, FoundScanner>();
+        try
+        {
+            using (var locator = new EsclServiceLocator(s =>
+                   {
+                       var ip = s.IpV4 ?? s.RemoteEndpoint;
+                       if (ip == null || s.Port <= 0) return;
+                       var name = string.IsNullOrWhiteSpace(s.ScannerName) ? s.Host ?? ip.ToString() : s.ScannerName;
+                       lock (found)
+                           found[$"{ip}:{s.Port}"] = new FoundScanner(name, ip.ToString(), s.Port, s.RootUrl ?? "eSCL");
+                   }))
+            {
+                locator.Start();
+                await Task.Delay(duration, ct);
+            }
+        }
+        catch (System.Net.Sockets.SocketException e)
+        {
+            throw new ScanException("LANの中を探せませんでした。IPアドレスを入れてください。", e);
+        }
+        lock (found) return found.Values.OrderBy(f => f.Name).ToList();
+    }
+
+    private EsclClient NewClient(CancellationToken ct) => new(BaseUri) { CancelToken = ct };
+
+    public async Task<ScannerInfo> GetInfoAsync(CancellationToken ct = default)
+    {
+        EsclCapabilities caps;
+        try { caps = await Guard(() => NewClient(ct).GetCapabilities(), ct); }
+        catch (ScanException e) when (e.InnerException is HttpRequestException { StatusCode: null } or OperationCanceledException)
+        {
+            // スリープ中の本体は最初の呼びかけに間に合わないことがあるので、1回だけやり直す
+            await Task.Delay(1000, ct);
+            caps = await Guard(() => NewClient(ct).GetCapabilities(), ct);
+        }
+        return new ScannerInfo(
+            caps.MakeAndModel ?? BaseUri.Host,
+            Convert(caps.PlatenCaps), Convert(caps.AdfSimplexCaps), Convert(caps.AdfDuplexCaps));
+    }
+
+    private static SourceCaps? Convert(EsclInputCaps? c)
+    {
+        if (c?.MaxWidth is not > 0 || c.MaxHeight is not > 0) return null;
+        var res = new SortedSet<int>();
+        foreach (var p in c.SettingProfiles)
+        {
+            foreach (var d in p.DiscreteResolutions.Where(d => d.XResolution == d.YResolution)) res.Add(d.XResolution);
+            if (p.XResolutionRange is { } r)
+                foreach (var dpi in new[] { 75, 100, 150, 200, 300, 400, 600, 1200 })
+                    if (dpi >= r.Min && dpi <= r.Max && (r.Step <= 1 || (dpi - r.Min) % r.Step == 0)) res.Add(dpi);
+        }
+        if (res.Count == 0) res.Add(300);
+        return new SourceCaps(c.MaxWidth.Value, c.MaxHeight.Value, res.ToList());
+    }
+
+    /// <summary>不具合を調べるときに見る、本体の応答そのまま。</summary>
+    public async Task<string> GetRawCapabilitiesAsync(CancellationToken ct = default)
+    {
+        using var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true };
+        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+        return await Guard(() => http.GetStringAsync(BaseUri.ToString().TrimEnd('/') + "/ScannerCapabilities", ct), ct);
+    }
+
+    /// <summary>スキャンして、届いたページから順に渡す。</summary>
+    public async IAsyncEnumerable<ScannedPage> ScanAsync(
+        ScanSettings settings, ScannerInfo info,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        var client = NewClient(ct);
+        var status = await Guard(() => client.GetStatus(), ct);
+        if (status.State == EsclScannerState.Processing) throw new ScanException("スキャナーが使用中です。終わってからもう一度押してください。");
+        if (status.State is EsclScannerState.Stopped or EsclScannerState.Down)
+            throw new ScanException("スキャナーが止まっています。本体の画面を確認してください。");
+
+        var feeder = settings.Source switch
+        {
+            PaperSource.Feeder => true,
+            PaperSource.Platen => false,
+            _ => info.Platen == null || (info.Feeder != null && status.AdfState == EsclAdfState.ScannerAdfLoaded),
+        };
+        if (feeder && status.AdfState == EsclAdfState.ScannerAdfEmpty)
+            throw new ScanException("ADF（自動給紙）に原稿がありません。");
+        ThrowIfAdfError(status.AdfState);
+
+        var duplex = feeder && settings.Duplex && info.Duplex != null;
+        var caps = info.CapsFor(feeder ? PaperSource.Feeder : PaperSource.Platen, duplex)
+                   ?? throw new ScanException(feeder ? "この機種ではADFを使えません。" : "この機種では原稿台を使えません。");
+        var request = BuildRequest(settings, caps, feeder, duplex);
+
+        var job = await Guard(() => client.CreateScanJob(request), ct);
+        var finished = false;
+        try
+        {
+            for (var i = 0; ; i++)
+            {
+                var doc = await Guard(() => client.NextDocument(job), ct);
+                if (doc?.Data is not { Length: > 0 }) break;
+                yield return new ScannedPage(doc.Data, doc.ContentType ?? "image/jpeg", request.XResolution, duplex && i % 2 == 1, feeder);
+                if (!feeder) break;
+            }
+            if (feeder)
+            {
+                // 紙づまりでも「次のページなし」で終わる機種があるので、最後に状態を見る
+                var end = await Guard(() => client.GetStatus(), ct);
+                ThrowIfAdfError(end.AdfState);
+            }
+            finished = true;
+        }
+        finally
+        {
+            if (!finished) await TryCancel(job);
+        }
+    }
+
+    internal static EsclScanSettings BuildRequest(ScanSettings s, SourceCaps caps, bool feeder, bool duplex)
+    {
+        var paper = s.Paper;
+        int w = caps.MaxWidth, h = caps.MaxHeight;
+        if (paper.WidthMm > 0)
+        {
+            // ADF は横の開始位置を指定できない機種がある（GX7130 も）。全幅で読み、あとから中央を切り抜く
+            if (!feeder) w = Math.Min(w, ToUnits(paper.WidthMm));
+            h = Math.Min(h, ToUnits(paper.HeightMm));
+        }
+        // 選んだ解像度が使えなければ、足りるなかで一番低いもの。なければ最大
+        var dpi = caps.Resolutions.Contains(s.Dpi) ? s.Dpi
+            : caps.Resolutions.Where(r => r > s.Dpi).DefaultIfEmpty(caps.Resolutions.Max()).Min();
+        return new EsclScanSettings
+        {
+            Width = w,
+            Height = h,
+            XOffset = 0,
+            YOffset = 0,
+            InputSource = feeder ? EsclInputSource.Feeder : EsclInputSource.Platen,
+            Duplex = duplex,
+            XResolution = dpi,
+            YResolution = dpi,
+            // 白黒は階調を残して受け取り、2値化は補正のあとにアプリ側で行う
+            ColorMode = s.Color is ColorChoice.Gray or ColorChoice.BlackWhite ? EsclColorMode.Grayscale8 : EsclColorMode.RGB24,
+            DocumentFormat = "image/jpeg",
+        };
+    }
+
+    private static int ToUnits(double mm) => (int)Math.Round(mm / 25.4 * UnitsPerInch);
+
+    private static void ThrowIfAdfError(EsclAdfState state)
+    {
+        var msg = state switch
+        {
+            EsclAdfState.ScannerAdfJam => "ADFで紙がつまりました。取り除いてから、残りをスキャンしてください。",
+            EsclAdfState.ScannerAdfMispick => "ADFが紙を送れませんでした。紙をそろえて置き直してください。",
+            EsclAdfState.ScannerAdfHatchOpen => "ADFのカバーが開いています。",
+            EsclAdfState.ScannerAdfMultipickDetected => "ADFで紙が重なって送られました。最後のページを確認してください。",
+            EsclAdfState.ScannerAdfDuplexPageTooShort => "両面スキャンには紙が短すぎます。片面か原稿台を使ってください。",
+            EsclAdfState.ScannerAdfDuplexPageTooLong => "両面スキャンには紙が長すぎます。片面か原稿台を使ってください。",
+            EsclAdfState.ScannerAdfInputTrayFailed or EsclAdfState.ScannerAdfInputTrayOverloaded => "ADFの原稿トレイを確認してください。",
+            _ => null,
+        };
+        if (msg != null) throw new ScanException(msg);
+    }
+
+    private async Task TryCancel(EsclJob job)
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await NewClient(cts.Token).CancelJob(job);
+        }
+        catch (Exception)
+        {
+            // 取り消しは届かなくても、本体側の時間切れで終わる
+        }
+    }
+
+    private static async Task<T> Guard<T>(Func<Task<T>> action, CancellationToken ct)
+    {
+        try { return await action(); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            throw new ScanException("この機器はeSCL（標準のスキャン方式）に応答しませんでした。", e);
+        }
+        catch (HttpRequestException e) when (e.StatusCode is { } code)
+        {
+            throw new ScanException($"スキャナーが要求を受け付けませんでした（HTTP {(int)code}）。", e);
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException)
+        {
+            throw new ScanException("スキャナーにつながりません。電源とIPアドレスを確認してください。", e);
+        }
+    }
+}

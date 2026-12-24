@@ -1,0 +1,203 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:ScanHunter.App.ViewModels" xmlns:v="using:ScanHunter.App.Views" xmlns:s="using:ScanHunter.Core.Scanning"
+        x:Class="ScanHunter.App.Views.MainWindow" x:DataType="vm:MainViewModel" x:Name="Root"
+        Title="Scan Hunter" Icon="/Assets/icon.png" Width="1280" Height="820" MinWidth="980" MinHeight="600"
+        Background="{DynamicResource Panel}">
+  <Window.KeyBindings>
+    <KeyBinding Gesture="Ctrl+S" Command="{Binding SaveCommand}" />
+    <KeyBinding Gesture="Cmd+S" Command="{Binding SaveCommand}" />
+  </Window.KeyBindings>
+  <DockPanel>
+
+    <!-- 上: 中身の見える設定ボタン -->
+    <Border DockPanel.Dock="Top" Padding="12,10" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+      <DockPanel>
+        <Button x:Name="AddPresetButton" DockPanel.Dock="Right" Content="今の設定をボタンにする" VerticalAlignment="Center" Margin="8,0,0,0">
+          <Button.Flyout>
+            <Flyout>
+              <StackPanel Spacing="8" Width="260">
+                <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Classes="sub" />
+                <TextBox Text="{Binding NewPresetName}" PlaceholderText="ボタンの名前" />
+                <Button Content="追加" Command="{Binding AddPresetCommand}" Click="CloseFlyout" />
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding Presets}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:PresetItem">
+                <Button Classes="preset" Classes.on="{Binding IsActive}" CommandParameter="{Binding}"
+                        Command="{Binding #Root.((vm:MainViewModel)DataContext).UsePresetCommand}">
+                  <Button.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="今の設定で上書き" Command="{Binding #Root.((vm:MainViewModel)DataContext).OverwritePresetCommand}" CommandParameter="{Binding}" />
+                      <MenuItem Header="このボタンを消す" Command="{Binding #Root.((vm:MainViewModel)DataContext).RemovePresetCommand}" CommandParameter="{Binding}" />
+                    </ContextMenu>
+                  </Button.ContextMenu>
+                  <StackPanel Spacing="1">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" />
+                    <TextBlock Text="{Binding Detail}" Classes="sub" />
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+
+    <!-- 右: 設定 -->
+    <Border DockPanel.Dock="Right" Width="318" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Bottom" Margin="14,10,14,14" Spacing="6">
+          <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontWeight="SemiBold" />
+          <Button Classes="primary" Content="スキャン" Command="{Binding ScanCommand}" IsVisible="{Binding !IsScanning}" />
+          <Button Classes="primary" Content="中止" Command="{Binding StopScanCommand}" IsVisible="{Binding IsScanning}" />
+          <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="12,8" Content="保存" Command="{Binding SaveCommand}" />
+        </StackPanel>
+        <ScrollViewer>
+          <StackPanel Margin="14,12" Spacing="14">
+            <StackPanel>
+              <TextBlock Classes="h" Text="サイズ" />
+              <ListBox Classes="seg" ItemsSource="{Binding Papers}" SelectedItem="{Binding SelectedPaper}" DisplayMemberBinding="{Binding Label}" />
+            </StackPanel>
+            <StackPanel>
+              <TextBlock Classes="h" Text="読み取り" />
+              <ListBox Classes="seg" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource}" DisplayMemberBinding="{Binding Label}" />
+              <ListBox Classes="seg" ItemsSource="{Binding Sides}" SelectedItem="{Binding SelectedSide}" IsEnabled="{Binding SideEnabled}" DisplayMemberBinding="{Binding Label}" />
+            </StackPanel>
+            <StackPanel>
+              <TextBlock Classes="h" Text="色" />
+              <ListBox Classes="seg" ItemsSource="{Binding Colors}" SelectedItem="{Binding SelectedColor}" DisplayMemberBinding="{Binding Label}" />
+            </StackPanel>
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="h" Text="解像度" VerticalAlignment="Center" Margin="0" />
+              <ComboBox Grid.Column="1" Width="130" ItemsSource="{Binding Resolutions}" SelectedItem="{Binding SelectedResolution}" DisplayMemberBinding="{Binding Label}" />
+            </Grid>
+            <CheckBox Content="白紙のページは保存から外す" IsChecked="{Binding SkipBlankPages}" />
+
+            <Border Height="1" Background="{DynamicResource Line}" />
+            <StackPanel Spacing="4">
+              <Grid ColumnDefinitions="*,Auto,Auto">
+                <TextBlock Classes="h" Text="補正" VerticalAlignment="Center" Margin="0" />
+                <Button Grid.Column="1" Content="おすすめ" Command="{Binding ResetCorrectionsCommand}" Margin="0,0,4,0" />
+                <Button Grid.Column="2" Content="なし" Command="{Binding ClearCorrectionsCommand}" />
+              </Grid>
+              <CheckBox Content="このページだけに補正をかける" IsChecked="{Binding OnlyThisPage}" IsEnabled="{Binding HasPages}" />
+              <CheckBox Content="傾きをまっすぐにする" IsChecked="{Binding Deskew}" />
+              <CheckBox Content="紙の端で切り抜く" IsChecked="{Binding Crop}" />
+              <Grid ColumnDefinitions="104,*,34" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                <Grid.Styles>
+                  <Style Selector="TextBlock"><Setter Property="VerticalAlignment" Value="Center" /></Style>
+                  <Style Selector="TextBlock.n"><Setter Property="TextAlignment" Value="Right" /></Style>
+                </Grid.Styles>
+                <TextBlock Text="地色を白く" />
+                <Slider Grid.Column="1" Maximum="100" Value="{Binding Whiten}" />
+                <TextBlock Grid.Column="2" Classes="n" Text="{Binding Whiten, StringFormat=0}" />
+                <TextBlock Grid.Row="1" Text="裏写りを消す" />
+                <Slider Grid.Row="1" Grid.Column="1" Maximum="100" Value="{Binding BleedThrough}" />
+                <TextBlock Grid.Row="1" Grid.Column="2" Classes="n" Text="{Binding BleedThrough, StringFormat=0}" />
+                <TextBlock Grid.Row="2" Text="文字を濃く" />
+                <Slider Grid.Row="2" Grid.Column="1" Maximum="100" Value="{Binding TextDarken}" />
+                <TextBlock Grid.Row="2" Grid.Column="2" Classes="n" Text="{Binding TextDarken, StringFormat=0}" />
+                <TextBlock Grid.Row="3" Text="明るさ" />
+                <Slider Grid.Row="3" Grid.Column="1" Minimum="-100" Maximum="100" Value="{Binding Brightness}" />
+                <TextBlock Grid.Row="3" Grid.Column="2" Classes="n" Text="{Binding Brightness, StringFormat=0}" />
+                <TextBlock Grid.Row="4" Text="コントラスト" />
+                <Slider Grid.Row="4" Grid.Column="1" Minimum="-100" Maximum="100" Value="{Binding Contrast}" />
+                <TextBlock Grid.Row="4" Grid.Column="2" Classes="n" Text="{Binding Contrast, StringFormat=0}" />
+              </Grid>
+            </StackPanel>
+
+            <Border Height="1" Background="{DynamicResource Line}" />
+            <StackPanel Spacing="6">
+              <TextBlock Classes="h" Text="保存" Margin="0" />
+              <ListBox Classes="seg" ItemsSource="{Binding Formats}" SelectedItem="{Binding SelectedFormat}" DisplayMemberBinding="{Binding Label}" />
+              <TextBlock Classes="sub" Text="名前（{日付} と {時刻} は自動で入ります）" />
+              <TextBox Text="{Binding NameTemplate}" />
+              <TextBlock Classes="sub" Text="フォルダー" />
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="選ぶ" Click="PickFolder" Margin="6,0,0,0" />
+                <TextBox Text="{Binding SaveFolder}" />
+              </DockPanel>
+            </StackPanel>
+
+            <Border Height="1" Background="{DynamicResource Line}" />
+            <StackPanel Spacing="6">
+              <TextBlock Classes="h" Text="スキャナー" Margin="0" />
+              <TextBlock Text="{Binding ScannerStatus}" TextWrapping="Wrap" />
+              <ItemsControl ItemsSource="{Binding Found}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="s:FoundScanner">
+                    <Button Margin="0,0,0,4" HorizontalAlignment="Stretch" CommandParameter="{Binding}"
+                            Command="{Binding #Root.((vm:MainViewModel)DataContext).UseFoundCommand}">
+                      <TextBlock><Run Text="{Binding Name}" /><Run Text="  " /><Run Text="{Binding Host}" /></TextBlock>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBox Text="{Binding Host}" PlaceholderText="IPアドレス（例: 192.168.1.20）" />
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button Content="接続" Command="{Binding ConnectCommand}" />
+                <Button Content="LANから探す" Command="{Binding FindCommand}" />
+                <Button Content="診断情報をコピー" Click="CopyDiagnostics" />
+              </StackPanel>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+
+    <!-- 下: 知らせ -->
+    <Border DockPanel.Dock="Bottom" Padding="12,7" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
+      <DockPanel MinHeight="28">
+        <Button DockPanel.Dock="Right" Content="保存先を開く" Click="OpenSaved" IsVisible="{Binding LastSaved, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <TextBlock DockPanel.Dock="Right" Text="{Binding PageSummary}" Classes="sub" VerticalAlignment="Center" Margin="10,0" />
+        <TextBlock Text="{Binding Message}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Message}" />
+      </DockPanel>
+    </Border>
+
+    <!-- 左: ページ一覧 -->
+    <Border DockPanel.Dock="Left" Width="196" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" IsVisible="{Binding HasPages}">
+      <DockPanel>
+        <Button DockPanel.Dock="Bottom" Margin="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="全部消して新しく始める" Click="ClearPages" IsEnabled="{Binding !IsScanning}" />
+        <ListBox ItemsSource="{Binding Pages}" SelectedItem="{Binding SelectedPage}" Background="Transparent" KeyDown="PagesKeyDown">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:PageItem">
+              <StackPanel Spacing="4" Margin="0,6">
+                <Border Background="White" BorderBrush="{DynamicResource Line}" BorderThickness="1" HorizontalAlignment="Center" Opacity="{Binding Dim}">
+                  <Image Source="{Binding Thumbnail}" MaxWidth="140" MaxHeight="190" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                </Border>
+                <CheckBox IsChecked="{Binding Included}" HorizontalAlignment="Center" ToolTip.Tip="保存に含める">
+                  <TextBlock><Run Text="{Binding Number}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Label, Mode=OneWay}" FontSize="11" /></TextBlock>
+                </CheckBox>
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+    </Border>
+
+    <!-- 中央: 前後比較 -->
+    <Grid Background="{DynamicResource Canvas}" RowDefinitions="Auto,*">
+      <Border Background="{DynamicResource Panel}" Padding="10,6" IsVisible="{Binding HasPages}">
+        <WrapPanel ItemSpacing="6">
+          <ToggleButton Content="前後を比べる" IsChecked="{Binding Compare}" />
+          <Button x:Name="HoldButton" Content="押している間だけ補正前" />
+          <Button Content="左に回す" Command="{Binding TurnLeftCommand}" />
+          <Button Content="右に回す" Command="{Binding TurnRightCommand}" />
+          <Button Content="前へ移す" Command="{Binding MoveUpCommand}" />
+          <Button Content="後ろへ移す" Command="{Binding MoveDownCommand}" />
+          <Button Content="ページを消す" Command="{Binding DeleteCommand}" Foreground="{DynamicResource Danger}" />
+        </WrapPanel>
+      </Border>
+      <v:CompareView x:Name="Viewer" Grid.Row="1" Before="{Binding Before}" After="{Binding After}" Compare="{Binding Compare}" />
+      <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" IsVisible="{Binding !HasPages}">
+        <TextBlock Text="原稿を置いて「スキャン」を押してください" FontSize="17" HorizontalAlignment="Center" />
+        <TextBlock Text="{Binding Summary}" Classes="sub" FontSize="14" HorizontalAlignment="Center" />
+      </StackPanel>
+    </Grid>
+  </DockPanel>
+</Window>

@@ -1,0 +1,158 @@
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using ScanHunter.App.Services;
+using ScanHunter.App.ViewModels;
+using ScanHunter.App.Views;
+using ScanHunter.Core.Imaging;
+using ScanHunter.Core.Scanning;
+using SkiaSharp;
+
+namespace ScanHunter.Tests;
+
+/// <summary>画面を裏で動かし、疑似スキャナーで「接続→スキャン→補正→保存」まで通す。</summary>
+public sealed class AppTests : IDisposable
+{
+    private static readonly HeadlessUnitTestSession Session = HeadlessUnitTestSession.StartNew(typeof(TestApp));
+    private readonly string _dir = Directory.CreateTempSubdirectory("scanhunter").FullName;
+    public void Dispose() => Directory.Delete(_dir, true);
+
+    public static class TestApp
+    {
+        public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<ScanHunter.App.App>().UseSkia()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+    }
+
+    private SettingsStore Store => new(Path.Combine(_dir, "settings.json"));
+
+    private static byte[] Document(double degrees, bool stamp = false, bool blank = false)
+    {
+        // A4 の紙を、灰色の背景（リーガルの長さ）に少し傾けて置く
+        using var b = TestPages.New(215.9, 355.6, 200, new SKColor(206, 206, 206));
+        const float k = 200 / 25.4f;
+        using (var c = new SKCanvas(b))
+        {
+            c.RotateDegrees((float)degrees, b.Width / 2f, b.Height / 2f);
+            using var p = new SKPaint { Color = new SKColor(240, 234, 218), IsAntialias = true };
+            c.DrawRect(3 * k, 0, 210 * k, 297 * k, p);
+        }
+        if (!blank)
+        {
+            TestPages.Text(b, new SKRect(28, 60, 185, 250), 200, new SKColor(70, 70, 76), degrees);
+            // 裏写り
+            TestPages.Text(b, new SKRect(40, 63, 180, 200), 200, new SKColor(214, 208, 192), degrees);
+            TestPages.Text(b, new SKRect(28, 60, 185, 250), 200, new SKColor(70, 70, 76), degrees);
+        }
+        using (var c = new SKCanvas(b))
+        {
+            c.RotateDegrees((float)degrees, b.Width / 2f, b.Height / 2f);
+            using var font = new SKFont(SKTypeface.FromFamilyName("Noto Sans CJK JP"), 60);
+            using var p = new SKPaint { Color = new SKColor(60, 60, 66), IsAntialias = true };
+            if (!blank) c.DrawText("お見積書", 28 * k, 45 * k, font, p);
+            p.Color = new SKColor(200, 50, 45); p.Style = SKPaintStyle.Stroke; p.StrokeWidth = 8;
+            if (stamp) c.DrawCircle(170 * k, 42 * k, 80, p);
+        }
+        return TestPages.Jpeg(b);
+    }
+
+    private static async Task Until(Func<bool> done, string what)
+    {
+        for (var i = 0; i < 1500; i++) { if (done()) return; await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
+        Assert.Fail("時間切れ: " + what);
+    }
+
+    [Fact]
+    public Task スキャンして前後を比べて保存する() => Session.Dispatch<bool>(async () =>
+    {
+        using var scanner = new FakeScanner(Document(1.8, stamp: true), Document(-0.9), Document(1.2), Document(0, blank: true));
+        Store.Save(new AppSettings { ScannerHost = scanner.Host, SaveFolder = Path.Combine(_dir, "out"), NameTemplate = "見積", Scan = new ScanSettings { Dpi = 200 } });
+        using var vm = new MainViewModel(Store);
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 860 };
+        window.Show();
+        await vm.ConnectOnStartAsync();
+        Assert.True(vm.IsConnected, vm.ScannerStatus);
+        Shot(window, "1_start.png");
+
+        await vm.ScanCommand.ExecuteAsync(null);
+        Assert.Equal(4, vm.Pages.Count);
+        Assert.False(vm.Pages[3].Included);
+        Assert.All(vm.Pages, p => Assert.Equal("A4", p.Analysis.PaperLabel));
+        Assert.Equal([OutputColor.Color, OutputColor.Gray, OutputColor.Gray, OutputColor.Gray], vm.Pages.Select(p => p.Color));
+        await Until(() => vm.After != null, "プレビュー");
+        Assert.Equal(vm.Before!.PixelSize, vm.After!.PixelSize);
+        Shot(window, "2_scanned.png");
+        window.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+        Shot(window, "3_dark.png");
+
+        // 「このページだけ」はほかのページを変えない
+        vm.OnlyThisPage = true;
+        vm.Whiten = 10;
+        Assert.Equal(10, vm.Pages[0].Corrections.Whiten);
+        Assert.Equal(80, vm.Pages[1].Corrections.Whiten);
+        vm.OnlyThisPage = false;
+        vm.Whiten = 90;
+        Assert.All(vm.Pages, p => Assert.Equal(90, p.Corrections.Whiten));
+
+        vm.TurnRightCommand.Execute(null);
+        vm.MoveDownCommand.Execute(null);
+        Assert.Equal([1, 2, 3, 4], vm.Pages.Select(p => p.Number));
+        Assert.True(vm.HasUnsaved);
+        await vm.SaveCommand.ExecuteAsync(null);
+        Assert.False(vm.HasUnsaved, vm.Message);
+        var pdf = Assert.Single(Directory.GetFiles(Path.Combine(_dir, "out")));
+        Assert.Equal("見積.pdf", Path.GetFileName(pdf));
+        Assert.Contains("/Count 3", System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(pdf)));
+        if (Environment.GetEnvironmentVariable("SCANHUNTER_SHOTS") is { } d) File.Copy(pdf, Path.Combine(d, "out.pdf"), true);
+        window.DataContext = null;
+        return true; // 値を返す形でないと、最後まで待ってもらえない
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task 設定ボタンは中身を表示し_次の起動でも残る() => Session.Dispatch(() =>
+    {
+        using (var vm = new MainViewModel(Store))
+        {
+            Assert.Equal("サイズ自動・両面・色自動・300dpi・PDF", vm.Presets[0].Detail);
+            Assert.True(vm.Presets[0].IsActive);
+            vm.SelectedPaper = vm.Papers.First(p => p.Label == "B5");
+            Assert.False(vm.Presets[0].IsActive);
+            vm.NewPresetName = "ノート";
+            vm.AddPresetCommand.Execute(null);
+            vm.UsePresetCommand.Execute(vm.Presets[0]);
+        }
+        using var again = new MainViewModel(Store);
+        Assert.Equal("サイズ自動・両面・色自動・300dpi・PDF", again.Summary);
+        Assert.Equal(("ノート", "B5・両面・色自動・300dpi・PDF"), (again.Presets[^1].Name, again.Presets[^1].Detail));
+        again.UsePresetCommand.Execute(again.Presets[^1]);
+        Assert.True(again.Presets[^1].IsActive);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task LANにスキャナーがなくても止まらない() => Session.Dispatch<bool>(async () =>
+    {
+        using var vm = new MainViewModel(Store);
+        await vm.ConnectOnStartAsync();
+        Assert.False(vm.IsConnected);
+        Assert.True(vm.FindCommand.CanExecute(null));
+        Assert.Contains("IPアドレスを入れてください", vm.ScannerStatus);
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public void 壊れた設定ファイルでも起動でき_元は残す()
+    {
+        File.WriteAllText(Path.Combine(_dir, "settings.json"), "{ こわれた");
+        Assert.Equal(4, Store.Load().Presets.Count);
+        Assert.True(File.Exists(Path.Combine(_dir, "settings.json.broken")));
+    }
+
+    private static void Shot(MainWindow w, string name)
+    {
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        using var frame = w.CaptureRenderedFrame();
+        Assert.NotNull(frame);
+        if (Environment.GetEnvironmentVariable("SCANHUNTER_SHOTS") is { } dir) frame.Save(Path.Combine(dir, name), PngBitmapEncoderOptions.Default);
+    }
+}

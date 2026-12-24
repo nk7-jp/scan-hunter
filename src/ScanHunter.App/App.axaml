@@ -1,0 +1,77 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ScanHunter.App.App" Name="Scan Hunter" RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Canvas">#E4E7E9</SolidColorBrush>
+          <SolidColorBrush x:Key="Panel">#F7F8F8</SolidColorBrush>
+          <SolidColorBrush x:Key="Card">#FFFFFF</SolidColorBrush>
+          <SolidColorBrush x:Key="Line">#CFD5D8</SolidColorBrush>
+          <SolidColorBrush x:Key="Sub">#5A666C</SolidColorBrush>
+          <SolidColorBrush x:Key="Accent">#0B6E72</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentSoft">#D6EAEA</SolidColorBrush>
+          <SolidColorBrush x:Key="Danger">#B3261E</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Canvas">#14181A</SolidColorBrush>
+          <SolidColorBrush x:Key="Panel">#1E2427</SolidColorBrush>
+          <SolidColorBrush x:Key="Card">#283034</SolidColorBrush>
+          <SolidColorBrush x:Key="Line">#3B464B</SolidColorBrush>
+          <SolidColorBrush x:Key="Sub">#A3B0B6</SolidColorBrush>
+          <SolidColorBrush x:Key="Accent">#2F9A9E</SolidColorBrush>
+          <SolidColorBrush x:Key="AccentSoft">#1D4244</SolidColorBrush>
+          <SolidColorBrush x:Key="Danger">#FF8A80</SolidColorBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme DensityStyle="Compact">
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Light" Accent="#0B6E72" />
+        <ColorPaletteResources x:Key="Dark" Accent="#2F9A9E" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <Style Selector="Window">
+      <Setter Property="FontFamily" Value="Yu Gothic UI, Hiragino Sans, Noto Sans CJK JP, $Default" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="TextBlock.h">
+      <Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Margin" Value="0,0,0,6" />
+    </Style>
+    <Style Selector="TextBlock.sub"><Setter Property="Foreground" Value="{DynamicResource Sub}" /><Setter Property="FontSize" Value="12" /></Style>
+    <!-- 横に並ぶ選択ボタン -->
+    <Style Selector="ListBox.seg">
+      <Setter Property="Background" Value="Transparent" /><Setter Property="Padding" Value="0" />
+      <!-- 起動時に、選択中の項目まで設定欄が勝手に動かないように -->
+      <Setter Property="AutoScrollToSelectedItem" Value="False" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+      <Setter Property="ItemsPanel"><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></Setter>
+    </Style>
+    <Style Selector="ListBox.seg ListBoxItem">
+      <Setter Property="Padding" Value="10,5" /><Setter Property="Margin" Value="0,0,4,4" />
+      <Setter Property="CornerRadius" Value="5" /><Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" /><Setter Property="Background" Value="{DynamicResource Card}" />
+    </Style>
+    <Style Selector="ListBox.seg ListBoxItem:selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="ListBox.seg ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Accent}" /><Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{DynamicResource Accent}" /><Setter Property="Foreground" Value="White" />
+      <Setter Property="FontWeight" Value="SemiBold" /><Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="Padding" Value="12,9" /><Setter Property="FontSize" Value="15" />
+    </Style>
+    <Style Selector="Button.preset">
+      <Setter Property="Background" Value="{DynamicResource Card}" /><Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="7" /><Setter Property="Padding" Value="12,7" />
+      <Setter Property="Margin" Value="0,0,8,0" /><Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Button.preset.on">
+      <Setter Property="Background" Value="{DynamicResource AccentSoft}" /><Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    </Style>
+  </Application.Styles>
+</Application>

@@ -1,0 +1,48 @@
+name: ビルド
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  AVALONIA_TELEMETRY_OPTOUT: 1
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet test
+      - run: dotnet publish src/ScanHunter.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish
+      - uses: actions/upload-artifact@v4
+        with: { name: ScanHunter-Windows, path: publish/ScanHunter.exe, if-no-files-found: error }
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet test
+      - run: packaging/build-mac.sh artifacts
+      # 実行権限を残すため、.app は先に zip にする
+      - run: ditto -c -k --keepParent "artifacts/Scan Hunter.app" ScanHunter-Mac.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: ScanHunter-Mac, path: ScanHunter-Mac.zip, if-no-files-found: error }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - run: gh release create "$TAG" ScanHunter.exe ScanHunter-Mac.zip --repo "$REPO" --title "$TAG" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
