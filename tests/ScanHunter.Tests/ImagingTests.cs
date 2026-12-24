@@ -34,14 +34,18 @@ public class ImagingTests
         Assert.InRange(PageAnalyzer.Analyze(fixedPage, 200, A4).SkewDegrees, -0.1, 0.1);
     }
 
-    [Fact]
-    public void 写真のような画像は回さない()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(10)]
+    [InlineData(18)]
+    public void 写真のような画像は回さない(int seed)
     {
         using var b = TestPages.New(210, 297, 100, SKColors.White);
         using (var c = new SKCanvas(b))
         {
             using var p = new SKPaint { IsAntialias = true };
-            var rnd = new Random(3);
+            var rnd = new Random(seed);
             for (var i = 0; i < 400; i++)
             {
                 p.Color = new SKColor((byte)rnd.Next(256), (byte)rnd.Next(256), (byte)rnd.Next(256));

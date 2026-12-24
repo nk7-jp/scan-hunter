@@ -74,7 +74,8 @@ public static class PageAnalyzer
         }
         scores.Sort();
         var median = scores[scores.Count / 2];
-        if (best.Score < median * 1.5 || Math.Abs(best.Angle) >= 9.9) return 0;
+        // 実測では、文字の並びは 17 倍以上、向きのない図形の集まりは 1.6 倍以下
+        if (best.Score < median * 3 || Math.Abs(best.Angle) >= 9.9) return 0;
         return Math.Abs(best.Angle) < 0.05 ? 0 : Math.Round(best.Angle, 2);
     }
 
