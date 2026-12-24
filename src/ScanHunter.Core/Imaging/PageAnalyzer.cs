@@ -18,11 +18,13 @@ public static class PageAnalyzer
         var gray = Pixels.ToGray(level);
 
         CropBox crop; string? label;
-        if (paper.AutoCrop) (crop, label) = FindPaper(gray, level.Width, level.Height, paper, fromFeeder);
+        if (paper.AutoCrop)
+            (crop, label) = (fromFeeder ? FindFeederPaper(Pixels.ToGray(small), small.Width, small.Height, skew) : null)
+                            ?? FindPaper(gray, level.Width, level.Height, paper);
         else (crop, label) = (FixedCrop(level.Width, paper, fromFeeder), paper.Name);
 
         var (blank, color) = Content(level, crop);
-        return new PageAnalysis(skew, crop, label, blank, color);
+        return new PageAnalysis(skew, crop, label, blank, color, fromFeeder ? 0.8 : 0);
     }
 
     private static SKBitmap RotateWithEdgeFill(SKBitmap src, double degrees)
@@ -121,6 +123,80 @@ public static class PageAnalyzer
         return fromFeeder && ratio < 0.99 ? new CropBox((1 - ratio) / 2, 0, (1 + ratio) / 2, 1) : CropBox.Full;
     }
 
+    /// <summary>
+    /// ADF 用。GX7130 は、紙が終わったあとの残りを真っ白（255）で埋めて届ける（実測。紙は 226〜240）。
+    /// そこから紙の長さが分かるので、長さの合う定型から幅を決める。背景の板は紙とほぼ同じ明るさで、
+    /// 幅を明るさだけで決めるのは難しい。紙は原稿ガイドで中央にそろっている。
+    /// </summary>
+    /// <returns>埋められた余白がないときは null</returns>
+    private static (CropBox, string?)? FindFeederPaper(byte[] gray, int w, int h, double skew)
+    {
+        var end = h;
+        while (end > 0 && gray.AsSpan((end - 1) * w, w).IndexOfAnyInRange((byte)0, (byte)253) < 0) end--;
+        // 余白がなければ、紙の長さは分からない（または範囲いっぱいの紙）
+        if ((h - end) * MmPerPx <= 3 || end * MmPerPx < 40) return null;
+
+        var candidates = Paper.All.Where(p => p.WidthMm > 0 && !p.AutoCrop)
+            .SelectMany(p => new[] { (p.Name, W: p.WidthMm, H: p.HeightMm), (p.Name, W: p.HeightMm, H: p.WidthMm) })
+            .Where(c => Math.Abs(c.H - end * MmPerPx) <= 4 && c.W <= w * MmPerPx + 1)
+            .Select(c => (c.Name, c.W, c.H, Step: SideStep(c.W), Clean: NothingOutside(c.W)))
+            .Where(c => c.Clean).ToList();
+        if (candidates.Count == 0) return (Box(w, end), null);
+
+        // 紙のふちの影が幅の位置にあるものを選ぶ。どれにもなければ、切りすぎないよう一番広いもの
+        var byEdge = candidates.MaxBy(c => c.Step);
+        var best = byEdge.Step >= 6 ? byEdge : candidates.MaxBy(c => c.W);
+        return (Box(best.W / MmPerPx, end), best.Name);
+
+        // 傾きを直すと紙の中心も動くので、動いた先に合わせる
+        CropBox Box(double pw, double ph)
+        {
+            var rad = -skew * Math.PI / 180;
+            double dy = end / 2.0 - h / 2.0;
+            double cx = w / 2.0 - dy * Math.Sin(rad), cy = h / 2.0 + dy * Math.Cos(rad);
+            return new CropBox(Math.Max(0, (cx - pw / 2) / w), Math.Max(0, (cy - ph / 2) / h),
+                Math.Min(1, (cx + pw / 2) / w), Math.Min(1, (cy + ph / 2) / h));
+        }
+
+        byte ColumnMedian(int x)
+        {
+            var v = new List<byte>();
+            for (var y = end / 20; y < end * 19 / 20; y++) v.Add(gray[y * w + x]);
+            v.Sort();
+            return v[v.Count / 2];
+        }
+
+        double SideStep(double mm)
+        {
+            var half = mm / MmPerPx / 2;
+            double Step(double at)
+            {
+                byte lo = 255, hi = 0;
+                for (var x = Math.Max(0, (int)at - 4); x <= Math.Min(w - 1, (int)at + 4); x++)
+                {
+                    var m = ColumnMedian(x);
+                    lo = Math.Min(lo, m); hi = Math.Max(hi, m);
+                }
+                return hi - lo;
+            }
+            return Math.Min(Step(w / 2.0 - half), Step(w / 2.0 + half));
+        }
+
+        bool NothingOutside(double mm)
+        {
+            var half = mm / MmPerPx / 2;
+            // 傾いた紙の角のぶんだけ余裕を見る
+            var slack = 4 + end / 2.0 * Math.Abs(Math.Sin(skew * Math.PI / 180));
+            int l = (int)(w / 2.0 - half - slack), r = (int)Math.Ceiling(w / 2.0 + half + slack), stray = 0;
+            for (var y = end / 50; y < end * 49 / 50; y++)
+            {
+                for (var x = 0; x < l; x++) if (gray[y * w + x] < 170) stray++;
+                for (var x = r; x < w; x++) if (gray[y * w + x] < 170) stray++;
+            }
+            return stray <= 15;
+        }
+    }
+
     private static byte EdgeLevel(byte[] g, int w, int h)
     {
         var v = new List<byte>();
@@ -134,7 +210,7 @@ public static class PageAnalyzer
     /// 紙のふちは、背景との明るさの差か細い影の線として、長くまっすぐ続く。それを四方から探す。
     /// 見つからないとき、または外側に何か写っているときは切り抜かない。
     /// </summary>
-    internal static (CropBox, string?) FindPaper(byte[] gray, int w, int h, Paper paper, bool fromFeeder)
+    internal static (CropBox, string?) FindPaper(byte[] gray, int w, int h, Paper paper)
     {
         var edge = EdgeLevel(gray, w, h);
         var minRun = (int)(35 / MmPerPx);
@@ -178,13 +254,12 @@ public static class PageAnalyzer
             if (paper.Id == "auto" && Math.Abs(fh - 297) < 5 && fw is >= 208 and < 222)
             {
                 var aw = Math.Min(1, 210 / fw);
-                var left = fromFeeder ? (1 - aw) / 2 : 0;
-                int x0 = (int)(left * w), x1 = (int)((left + aw) * w);
+                var x1 = (int)(aw * w);
                 var stray = 0;
                 for (var y = 0; y < h; y++)
                 for (var x = 0; x < w; x++)
-                    if ((x < x0 || x >= x1) && Math.Abs(gray[y * w + x] - edge) > 40) stray++;
-                return (stray > 10 ? CropBox.Full : new CropBox(left, 0, left + aw, 1), "A4");
+                    if (x >= x1 && Math.Abs(gray[y * w + x] - edge) > 40) stray++;
+                return (stray > 10 ? CropBox.Full : new CropBox(0, 0, aw, 1), "A4");
             }
             return (CropBox.Full, null);
         }

@@ -77,6 +77,80 @@ public class ImagingTests
         Assert.InRange(a.Crop.Height * 355.6, h - 1.5, h + tolerance);
     }
 
+    /// <summary>GX7130 の ADF が返した画像の実測値（2026-12-25）をまねる。背景の板 → 紙 → 真っ白な埋め草。</summary>
+    private static SKBitmap Gx7130Feeder(double w, double h, byte plate, double skew, bool text = true)
+    {
+        const int dpi = 200;
+        const float k = dpi / 25.4f;
+        var b = TestPages.New(215.9, 355.6, dpi, new SKColor(plate, plate, plate));
+        float left = (float)(215.9 - w) / 2, cx = 215.9f / 2, cy = (float)h / 2;
+        using var c = new SKCanvas(b);
+        c.Save();
+        c.Scale(k);
+        c.RotateDegrees((float)skew, cx, cy);
+        using var p = new SKPaint { Color = new SKColor(234, 234, 232), IsAntialias = true };
+        c.DrawRect(left, 0, (float)w, (float)h, p);
+        // 片側に出る、ふちの細い影
+        p.Color = new SKColor(222, 222, 222);
+        c.DrawRect(left - 0.6f, 0, 0.6f, (float)h, p); c.DrawRect(left + (float)w, 0, 0.6f, (float)h, p);
+        c.Restore();
+        if (text)
+        {
+            using var body = TestPages.New(w, h, dpi, SKColors.Transparent);
+            body.Erase(new SKColor(234, 234, 232));
+            TestPages.Text(body, new SKRect(12, 15, (float)w - 14, (float)h - 15), dpi, Ink);
+            using var img = SKImage.FromBitmap(body);
+            c.Save(); c.RotateDegrees((float)skew, cx * k, cy * k); c.DrawImage(img, left * k, 0, new SKSamplingOptions(SKFilterMode.Linear)); c.Restore();
+        }
+        using var pad = new SKPaint { Color = SKColors.White };
+        c.DrawRect(0, (float)(h * k), b.Width, b.Height, pad);
+        return b;
+    }
+
+    [Theory]
+    [InlineData(210, 297, 222, 0, "A4")]
+    [InlineData(210, 297, 233, 0, "A4")]
+    [InlineData(210, 297, 222, 1.2, "A4")]
+    [InlineData(210, 297, 233, -0.8, "A4")]
+    [InlineData(182, 257, 233, 0, "B5")]
+    [InlineData(148, 210, 222, 0.5, "A5")]
+    [InlineData(210, 148, 233, 0, "A5")]
+    [InlineData(100, 148, 233, 0, "はがき")]
+    [InlineData(105, 148, 233, 0, "A6")]
+    [InlineData(215.9, 279.4, 233, 0, "レター")]
+    public void ADFの埋め草を除いて定型サイズにする(double w, double h, byte plate, double skew, string name)
+    {
+        using var b = Gx7130Feeder(w, h, plate, skew);
+        using var raw = PageRenderer.Decode(TestPages.Jpeg(b));
+        var a = PageAnalyzer.Analyze(raw, 200, Paper.Auto, fromFeeder: true);
+        Assert.Equal(name, a.PaperLabel);
+        Assert.InRange(a.Crop.Width * 215.9, w - 1.5, w + 1.5);
+        Assert.InRange(a.Crop.Height * 355.6, h - 1.5, h + 1.5);
+        using var page = PageRenderer.Render(raw, 200, a, new Corrections(), OutputColor.Gray, 0);
+        // 中央に収まる: 左右の余白が原稿どおり（左 12mm、右 14〜18mm）
+        var gray = Enumerable.Range(0, page.Width).Where(x => Enumerable.Range(page.Height / 10, page.Height * 8 / 10).Any(y => page.GetPixel(x, y).Red < 100)).ToList();
+        Assert.InRange(gray[0] * 25.4 / 200, 10.5, 13.5);
+        Assert.InRange((page.Width - 1 - gray[^1]) * 25.4 / 200, 11, 19);
+        Assert.Equal(255, page.GetPixel(1, page.Height / 2).Red);
+    }
+
+    [Fact]
+    public void 定型でない長さは_下の埋め草だけ除く()
+    {
+        using var b = Gx7130Feeder(120, 230, 233, 0);
+        var a = PageAnalyzer.Analyze(b, 200, Paper.Auto, fromFeeder: true);
+        Assert.InRange(a.Crop.Height * 355.6, 228.5, 231.5);
+        Assert.InRange(a.Crop.Width, 0.99, 1);
+    }
+
+    [Fact]
+    public void ADFの白紙もA4と分かる()
+    {
+        using var b = Gx7130Feeder(210, 297, 233, 0, text: false);
+        var a = PageAnalyzer.Analyze(b, 200, Paper.Auto, fromFeeder: true);
+        Assert.Equal(("A4", true), (a.PaperLabel, a.IsBlank));
+    }
+
     [Fact]
     public void 背景も紙も白なら細い影の線で見つける()
     {
@@ -92,7 +166,7 @@ public class ImagingTests
     [Fact]
     public void 紙の端が分からなければ何も切り落とさない()
     {
-        using var b = TestPages.New(216, 355.6, 150, SKColors.White);
+        using var b = TestPages.New(216, 355.6, 150, new SKColor(248, 248, 248));
         TestPages.Text(b, new SKRect(20, 20, 200, 180), 150, Ink);
         var a = PageAnalyzer.Analyze(b, 150, Paper.Auto, fromFeeder: true);
         Assert.Equal(CropBox.Full, a.Crop);

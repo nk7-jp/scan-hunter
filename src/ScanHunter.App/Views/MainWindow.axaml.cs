@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Title = $"Scan Hunter {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
         HoldButton.AddHandler(PointerPressedEvent, (_, _) => Viewer.ShowOriginal = true, RoutingStrategies.Tunnel);
         HoldButton.AddHandler(PointerReleasedEvent, (_, _) => Viewer.ShowOriginal = false, RoutingStrategies.Tunnel, handledEventsToo: true);
         HoldButton.PointerCaptureLost += (_, _) => Viewer.ShowOriginal = false;

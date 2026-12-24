@@ -19,6 +19,7 @@ public static class PageRenderer
     {
         var bmp = Geometry(src, a, c, c.Deskew, SKColors.White);
         Tone(bmp, dpi, c, color);
+        if (c.Crop && a.EdgeCleanMm > 0) CleanEdges(bmp, (int)Math.Ceiling(a.EdgeCleanMm / 25.4 * dpi));
         return Turn(bmp, quarterTurns);
     }
 
@@ -42,6 +43,16 @@ public static class PageRenderer
         if (rotate) canvas.RotateDegrees(-(float)a.SkewDegrees, src.Width / 2f, src.Height / 2f);
         canvas.DrawImage(img, 0, 0, rotate ? new SKSamplingOptions(SKCubicResampler.CatmullRom) : new SKSamplingOptions(SKFilterMode.Nearest));
         return dst;
+    }
+
+    private static void CleanEdges(SKBitmap bmp, int px)
+    {
+        using var canvas = new SKCanvas(bmp);
+        using var white = new SKPaint { Color = SKColors.White, IsAntialias = false };
+        canvas.DrawRect(0, 0, bmp.Width, px, white);
+        canvas.DrawRect(0, bmp.Height - px, bmp.Width, px, white);
+        canvas.DrawRect(0, 0, px, bmp.Height, white);
+        canvas.DrawRect(bmp.Width - px, 0, px, bmp.Height, white);
     }
 
     private static SKBitmap Turn(SKBitmap src, int quarterTurns)

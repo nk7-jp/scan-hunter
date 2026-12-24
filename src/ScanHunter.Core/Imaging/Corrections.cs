@@ -38,7 +38,8 @@ public readonly record struct CropBox(double Left, double Top, double Right, dou
 /// <param name="SkewDegrees">原稿の傾き（時計回りが正）。0 は傾きなし、または判定できず。</param>
 /// <param name="Crop">見つけた紙の範囲</param>
 /// <param name="PaperLabel">「A4」や「80×200mm」。判定できないときは null</param>
-public sealed record PageAnalysis(double SkewDegrees, CropBox Crop, string? PaperLabel, bool IsBlank, bool IsColor);
+/// <param name="EdgeCleanMm">ADF で紙のふちに出る影の線を消す幅</param>
+public sealed record PageAnalysis(double SkewDegrees, CropBox Crop, string? PaperLabel, bool IsBlank, bool IsColor, double EdgeCleanMm = 0);
 
 public enum OutputColor { Color, Gray, BlackWhite }
 

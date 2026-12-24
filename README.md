@@ -47,6 +47,6 @@ packaging/build-mac.sh                    # Mac 版の .app を artifacts/ に�
 | `src/ScanHunter.App` | 画面（Avalonia） |
 | `tests/ScanHunter.Tests` | GX7130 の応答をまねた疑似スキャナーでのテスト |
 
-GX7130 の能力（本体の応答より）: 原稿台 75〜1200dpi、ADF は片面・両面とも 75〜600dpi で最大リーガルまで。ADF では横の読み取り位置を指定できないため、全幅で読んでからアプリ側で切り抜く。
+GX7130 の能力（本体の応答より）: 原稿台 75〜1200dpi、ADF は片面・両面とも 75〜600dpi で最大リーガルまで。ADF では横の読み取り位置を指定できないため、全幅で読んでからアプリ側で切り抜く。紙が終わったあとの残りは真っ白（255）で埋めて届くので、そこから紙の長さを求めて定型サイズを決めている。
 
 使っている部品: [NAPS2.Escl](https://www.nuget.org/packages/NAPS2.Escl)（LGPL）、[Avalonia](https://avaloniaui.net/)、[SkiaSharp](https://github.com/mono/SkiaSharp)、[CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet)
