@@ -12,7 +12,7 @@ Canon GX7130 用のスキャンアプリ。Windows と Mac の両方で、同じ
 
 [Actions](https://github.com/nk7-jp/scan-hunter/actions) の最新の「ビルド」から、`ScanHunter-Windows` か `ScanHunter-Mac` をダウンロードする（`v` で始まるタグを付けると Releases にも出る）。
 
-- **Windows（11、x64）**: `ScanHunter.exe` をそのまま開く。署名していないので、初回は「WindowsによってPCが保護されました」と出る。「詳細情報」→「実行」で開ける
+- **Windows（11、x64）**: `ScanHunter.exe` をそのまま開く。署名していないので、初回は「WindowsによってPCが保護されました」と出る。「詳細情報」→「実行」で開ける。「スマート アプリ コントロール」がオンの PC では、署名のないアプリは開けない（アプリごとの許可もできない）
 - **Mac（Apple シリコン、macOS 14 以降）**: zip を開いて「Scan Hunter」をアプリケーションに入れる。公証していないので初回は止められる。システム設定 › プライバシーとセキュリティ で「このまま開く」を押す。ローカルネットワークの許可を求められたら許可する
 
 ## 使い方
