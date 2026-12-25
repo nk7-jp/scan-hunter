@@ -334,6 +334,12 @@
           <ToggleButton Classes="tool" IsChecked="{Binding Compare}" IsEnabled="{Binding CorrectionsOn}">
             <StackPanel Spacing="2"><v:OptionIcon Kind="compare" Width="24" Height="24" /><TextBlock Text="前後を比べる" HorizontalAlignment="Center" /></StackPanel>
           </ToggleButton>
+          <Button Classes="tool" x:Name="HoldBefore" IsEnabled="{Binding CorrectionsOn}" ToolTip.Tip="押している間だけ、全体を補正前にします">
+            <StackPanel Spacing="2"><v:OptionIcon Kind="before" Width="24" Height="24" /><TextBlock Text="押して補正前" HorizontalAlignment="Center" /></StackPanel>
+          </Button>
+          <Button Classes="tool" x:Name="HoldAfter" IsEnabled="{Binding CorrectionsOn}" ToolTip.Tip="押している間だけ、全体を補正後にします">
+            <StackPanel Spacing="2"><v:OptionIcon Kind="after" Width="24" Height="24" /><TextBlock Text="押して補正後" HorizontalAlignment="Center" /></StackPanel>
+          </Button>
           <Border Width="1" Margin="2,4" Background="{DynamicResource Line}" />
           <Button Classes="tool" Command="{Binding MoveUpCommand}" ToolTip.Tip="ページを1つ前へ移す。左の一覧でドラッグしても動かせます">
             <StackPanel Spacing="2"><v:OptionIcon Kind="up" Width="24" Height="24" /><TextBlock Text="前へ" HorizontalAlignment="Center" /></StackPanel>

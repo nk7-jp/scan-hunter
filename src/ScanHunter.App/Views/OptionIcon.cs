@@ -114,6 +114,13 @@ public sealed class OptionIcon : Control
                 using (c.PushOpacity(0.45)) c.DrawRectangle(ink, null, new Rect(2.5, 4, 7.5, 12));
                 c.DrawLine(pen, new Point(10, 1.5), new Point(10, 18.5));
                 break;
+            case "before": // 全体が補正前（うすい紙）
+                using (c.PushOpacity(0.45)) c.DrawRectangle(ink, null, new Rect(2.5, 4, 15, 12), 1, 1);
+                c.DrawRectangle(null, pen, new Rect(2.5, 4, 15, 12), 1, 1);
+                break;
+            case "after": // 全体が補正後（白い紙）
+                c.DrawRectangle(null, pen, new Rect(2.5, 4, 15, 12), 1, 1);
+                break;
             case "eye":
                 c.DrawGeometry(null, pen, Geometry.Parse("M 1.8,10 Q 10,1.5 18.2,10 Q 10,18.5 1.8,10 Z"));
                 c.DrawEllipse(ink, null, center, 2.6, 2.6);

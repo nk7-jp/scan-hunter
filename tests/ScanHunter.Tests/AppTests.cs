@@ -97,6 +97,20 @@ public sealed class AppTests : IDisposable
         window.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
         Shot(window, "3_dark.png");
 
+        // 押している間だけ、全体が片方になる。ボタンの外で離しても戻る
+        var viewer = window.FindControl<CompareView>("Viewer")!;
+        foreach (var (name, side) in new[] { ("HoldBefore", CompareView.Side.Before), ("HoldAfter", CompareView.Side.After) })
+        {
+            var b = window.FindControl<Button>(name)!;
+            var at = b.TranslatePoint(new Point(b.Bounds.Width / 2, b.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(at, Avalonia.Input.MouseButton.Left);
+            Assert.Equal(side, viewer.Only);
+            Shot(window, $"11_{name}.png");
+            window.MouseMove(at + new Vector(0, 300));
+            window.MouseUp(at + new Vector(0, 300), Avalonia.Input.MouseButton.Left);
+            Assert.Null(viewer.Only);
+        }
+
         // 仕上がりの見本を選ぶ。傾きなどの設定は変えない
         await Until(() => vm.Looks.All(l => l.Sample != null), "見本");
         Assert.Equal("おすすめ", vm.Looks.Single(l => l.IsActive).Look.Name);

@@ -8,24 +8,31 @@ namespace ScanHunter.App.Views;
 
 /// <summary>
 /// 補正の前（左）と後（右）を1枚に重ねて見せる。境目は左右に動かせる。
-/// ホイールで拡大、ドラッグで移動、ダブルクリックで全体表示。前後は常に同じ位置・同じ倍率。
+/// <see cref="Only"/> で片方だけを全体に出せる。ホイールで拡大、ドラッグで移動、ダブルクリックで全体表示。前後は常に同じ位置・同じ倍率。
 /// </summary>
 public sealed class CompareView : Control
 {
+    public enum Side { Before, After }
+
     public static readonly StyledProperty<Bitmap?> BeforeProperty = AvaloniaProperty.Register<CompareView, Bitmap?>(nameof(Before));
     public static readonly StyledProperty<Bitmap?> AfterProperty = AvaloniaProperty.Register<CompareView, Bitmap?>(nameof(After));
     public static readonly StyledProperty<bool> CompareProperty = AvaloniaProperty.Register<CompareView, bool>(nameof(Compare), true);
 
+    public static readonly StyledProperty<Side?> OnlyProperty = AvaloniaProperty.Register<CompareView, Side?>(nameof(Only));
+
     public Bitmap? Before { get => GetValue(BeforeProperty); set => SetValue(BeforeProperty, value); }
     public Bitmap? After { get => GetValue(AfterProperty); set => SetValue(AfterProperty, value); }
     public bool Compare { get => GetValue(CompareProperty); set => SetValue(CompareProperty, value); }
+
+    /// <summary>片方だけを全体に出す。null なら <see cref="Compare"/> のとおり</summary>
+    public Side? Only { get => GetValue(OnlyProperty); set => SetValue(OnlyProperty, value); }
 
     private double _split = 0.5, _zoom = 1;
     private Vector _pan;
     private bool _dragSplit;
     private Point? _last;
 
-    static CompareView() => AffectsRender<CompareView>(BeforeProperty, AfterProperty, CompareProperty);
+    static CompareView() => AffectsRender<CompareView>(BeforeProperty, AfterProperty, CompareProperty, OnlyProperty);
 
     public CompareView() => ClipToBounds = true;
 
@@ -56,6 +63,14 @@ public sealed class CompareView : Control
         var r = ImageRect(after);
         using (ctx.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality }))
         {
+            if (Only is { } only)
+            {
+                // 元の画像の用意が間に合っていなければ、補正後のまま（表示の名前も合わせる）
+                var isBefore = only == Side.Before && Before != null;
+                ctx.DrawImage(isBefore ? Before! : after, r);
+                DrawTag(ctx, isBefore ? "補正前" : "補正後", 12, !isBefore);
+                return;
+            }
             if (Before is not { } before || !Compare) { ctx.DrawImage(after, r); return; }
             var x = SplitX(r);
             using (ctx.PushClip(new Rect(0, 0, x, Bounds.Height))) ctx.DrawImage(before, r);
