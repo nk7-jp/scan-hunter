@@ -35,7 +35,8 @@ public sealed record ScanSettings
     public PaperSource Source { get; init; } = PaperSource.Auto;
     public bool Duplex { get; init; } = true;
     public ColorChoice Color { get; init; } = ColorChoice.Auto;
-    public int Dpi { get; init; } = 300;
+    public int Dpi { get; init; } = DefaultDpi;
+    public const int DefaultDpi = 600;
     public FileFormat Format { get; init; } = FileFormat.Pdf;
 
     [System.Text.Json.Serialization.JsonIgnore]

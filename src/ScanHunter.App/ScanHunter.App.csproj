@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>ScanHunter</AssemblyName>
     <RootNamespace>ScanHunter.App</RootNamespace>
-    <Version>0.1.5</Version>
+    <Version>0.1.6</Version>
     <UpdateFeed Condition="'$(UpdateFeed)' == ''">https://github.com/nk7-jp/scan-hunter/releases/</UpdateFeed>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/icon.ico</ApplicationIcon>

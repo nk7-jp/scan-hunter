@@ -171,7 +171,7 @@ public sealed class AppTests : IDisposable
     {
         using (var vm = new MainViewModel(Store))
         {
-            Assert.Equal("サイズ自動・両面・色自動・300dpi・PDF", vm.Presets[0].Detail);
+            Assert.Equal("サイズ自動・両面・色自動・600dpi・PDF", vm.Presets[0].Detail);
             Assert.True(vm.Presets[0].IsActive);
             vm.SelectedPaper = vm.Papers.First(p => p.Label == "B5");
             Assert.False(vm.Presets[0].IsActive);
@@ -180,8 +180,8 @@ public sealed class AppTests : IDisposable
             vm.UsePresetCommand.Execute(vm.Presets[0]);
         }
         using var again = new MainViewModel(Store);
-        Assert.Equal("サイズ自動・両面・色自動・300dpi・PDF", again.Summary);
-        Assert.Equal(("ノート", "B5・両面・色自動・300dpi・PDF"), (again.Presets[^1].Name, again.Presets[^1].Detail));
+        Assert.Equal("サイズ自動・両面・色自動・600dpi・PDF", again.Summary);
+        Assert.Equal(("ノート", "B5・両面・色自動・600dpi・PDF"), (again.Presets[^1].Name, again.Presets[^1].Detail));
         again.UsePresetCommand.Execute(again.Presets[^1]);
         Assert.True(again.Presets[^1].IsActive);
     }, CancellationToken.None);
@@ -219,6 +219,22 @@ public sealed class AppTests : IDisposable
     [InlineData(200, 200, false)] // 外した画面
     public void 見えない場所には開かない(int x, int y, bool visible) =>
         Assert.Equal(visible, MainWindow.TitleVisible(new WindowPlace(x, y, 1000, 800, false), new PixelRect(-5760, 1502, 5760, 3240)));
+
+    [Fact]
+    public void 前の版の設定は一度だけ600dpiにする()
+    {
+        File.WriteAllText(Path.Combine(_dir, "settings.json"), """
+            { "ScannerHost": "10.0.0.9", "Scan": { "Dpi": 300 }, "Presets": [
+              { "Name": "控え", "Scan": { "Dpi": 200, "Duplex": false }, "Corrections": {} }, { "Name": "細かく", "Scan": { "Dpi": 1200 }, "Corrections": {} } ] }
+            """);
+        var s = Store.Load();
+        Assert.Equal(("10.0.0.9", 600), (s.ScannerHost, s.Scan.Dpi));
+        Assert.Equal([600, 1200], s.Presets.Select(p => p.Scan.Dpi));
+        Assert.False(s.Presets[0].Scan.Duplex);
+        Store.Save(s with { Scan = s.Scan with { Dpi = 300 } }); // あとで本人が選んだ値は変えない
+        Assert.Equal(300, Store.Load().Scan.Dpi);
+        Assert.All(new AppSettings().Presets, p => Assert.Equal(600, p.Scan.Dpi));
+    }
 
     [Fact]
     public Task 起動時に設定を1回聞く() => Session.Dispatch(() =>

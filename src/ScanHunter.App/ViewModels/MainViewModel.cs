@@ -179,7 +179,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ScanSettings Scan => new()
     {
         PaperId = SelectedPaper?.Value ?? "auto", StandardSizes = StandardSizes, Source = SelectedSource?.Value ?? PaperSource.Auto, Duplex = SelectedSide?.Value ?? true,
-        Color = SelectedColor?.Value ?? ColorChoice.Auto, Dpi = SelectedResolution?.Value ?? 300, Format = SelectedFormat?.Value ?? FileFormat.Pdf,
+        Color = SelectedColor?.Value ?? ColorChoice.Auto, Dpi = SelectedResolution?.Value ?? ScanSettings.DefaultDpi, Format = SelectedFormat?.Value ?? FileFormat.Pdf,
     };
 
     private void Apply(ScanSettings s)
@@ -197,7 +197,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void SetResolutions(int? want = null)
     {
-        var dpi = want ?? SelectedResolution?.Value ?? 300;
+        var dpi = want ?? SelectedResolution?.Value ?? ScanSettings.DefaultDpi;
         // ADF は原稿台より上限が低いので、使う側で選べるものだけを出す
         var caps = _info?.CapsFor(SelectedSource?.Value ?? PaperSource.Auto, SelectedSide?.Value ?? true)?.Resolutions;
         var list = caps ?? [75, 100, 150, 200, 300, 600, 1200];
