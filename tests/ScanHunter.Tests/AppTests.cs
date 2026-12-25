@@ -182,7 +182,7 @@ public sealed class AppTests : IDisposable
         var check = vm.CheckUpdateCommand.ExecuteAsync(null);
         var c = await http.GetContextAsync();
         c.Response.Close(System.Text.Encoding.UTF8.GetBytes(
-            """{"tag_name":"v0.1.3","assets":[{"name":"a","digest":"sha256:00","browser_download_url":"https://example.com/a"}]}"""), true);
+            $$"""{"version":"0.1.3","sha256":"{{new string('0', 64)}}"}"""), true);
         await check;
         Assert.Equal((true, "0.1.3 に更新"), (button.IsVisible, vm.UpdateLabel));
         Shot(window, "4_update.png");
