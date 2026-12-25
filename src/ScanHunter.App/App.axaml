@@ -113,6 +113,9 @@
       <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="Padding" Value="12,9" /><Setter Property="FontSize" Value="15" />
     </Style>
     <Style Selector="Button.tool, ToggleButton.tool"><Setter Property="Padding" Value="9,5" /><Setter Property="FontSize" Value="12" /></Style>
+    <Style Selector="Button.choice">
+      <Setter Property="Padding" Value="12,14" /><Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="VerticalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
     <!-- 仕上がりの見本と、絵のオン・オフ -->
     <Style Selector="Button.look, ToggleButton.tile">
       <Setter Property="Background" Value="{DynamicResource Card}" /><Setter Property="BorderBrush" Value="{DynamicResource Line}" />

@@ -162,12 +162,30 @@ public sealed class AppTests : IDisposable
         await vm.SaveCommand.ExecuteAsync(null);
         Assert.Equal((1, true, false), (vm.Step, vm.ScanIsNext, vm.SaveIsNext));
         Shot(window, "9_saved.png");
+
+        // 保存したあとのスキャンは、続きか別の書類かを聞く
+        await vm.ScanCommand.ExecuteAsync(null);
+        Assert.True(vm.IsAskingNext);
+        Assert.Equal(4, vm.Pages.Count);
+        Shot(window, "10_next.png");
+        vm.CancelNextCommand.Execute(null);
+        Assert.Equal((false, 4), (vm.IsBlocked, vm.Pages.Count));
         Assert.False(vm.HasUnsaved, vm.Message);
         Assert.Equal(Path.Combine(_dir, "out"), opened);
         var pdf = Assert.Single(Directory.GetFiles(Path.Combine(_dir, "out")));
         Assert.Equal("見積.pdf", Path.GetFileName(pdf));
         Assert.Contains("/Count 3", System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(pdf)));
         if (Environment.GetEnvironmentVariable("SCANHUNTER_SHOTS") is { } d) File.Copy(pdf, Path.Combine(d, "out.pdf"), true);
+
+        await vm.ScanCommand.ExecuteAsync(null);
+        await vm.ScanMoreCommand.ExecuteAsync(null); // ADF は空になったので、原稿台の1枚が届く
+        Assert.Equal((5, 3, false), (vm.Pages.Count, vm.Step, vm.IsBlocked));
+        await vm.ScanCommand.ExecuteAsync(null); // 保存していないページがあるうちは、聞かずに足す
+        Assert.Equal((6, false), (vm.Pages.Count, vm.IsAskingNext));
+        await vm.SaveCommand.ExecuteAsync(null);
+        await vm.ScanCommand.ExecuteAsync(null);
+        await vm.ScanAsNewCommand.ExecuteAsync(null);
+        Assert.Equal((1, 3, false), (vm.Pages.Count, vm.Step, vm.IsBlocked));
         window.DataContext = null;
         return true; // 値を返す形でないと、最後まで待ってもらえない
     }, CancellationToken.None);

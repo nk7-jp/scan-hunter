@@ -170,7 +170,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial string NameTemplate { get; set; }
     /// <summary>起動したときに、いつも変わる設定を1回聞く</summary>
     [ObservableProperty] public partial bool AskOnStart { get; set; }
-    [ObservableProperty] public partial bool IsAsking { get; private set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsBlocked))] public partial bool IsAsking { get; private set; }
+    /// <summary>質問に答えるまで、うしろの画面を触れないようにする</summary>
+    public bool IsBlocked => IsAsking || IsAskingNext;
     [RelayCommand] private void FinishAsking() => IsAsking = false;
 
     [ObservableProperty] public partial string Summary { get; private set; } = "";
@@ -390,6 +392,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [RelayCommand(CanExecute = nameof(CanScan))]
     private async Task ScanAsync()
+    {
+        // 保存し終えたページが残っているときは、続きなのか別の書類なのかを聞く
+        if (HasPages && IsSaved) { IsAskingNext = true; return; }
+        await RunScanAsync();
+    }
+
+    /// <summary>次のスキャンを、新しい書類にするか今のページに足すかを聞いている</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsBlocked))] public partial bool IsAskingNext { get; private set; }
+    public string NextQuestion => $"保存した{Pages.Count}ページが残っています。次のスキャンはどうしますか？";
+
+    partial void OnIsAskingNextChanged(bool value) => OnPropertyChanged(nameof(NextQuestion));
+
+    [RelayCommand] private Task ScanAsNewAsync() { IsAskingNext = false; Clear(); return RunScanAsync(); }
+    [RelayCommand] private Task ScanMoreAsync() { IsAskingNext = false; return RunScanAsync(); }
+    [RelayCommand] private void CancelNext() => IsAskingNext = false;
+
+    private async Task RunScanAsync()
     {
         var (settings, corrections, skip) = (Scan, _common, SkipBlankPages);
         IsScanning = true;
