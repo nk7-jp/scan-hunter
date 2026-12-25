@@ -25,6 +25,11 @@ public sealed record ScannerInfo(string Name, SourceCaps? Platen, SourceCaps? Fe
 }
 
 /// <summary>スキャナーから届いた1ページ。Data は本体が作った画像そのまま（補正なし）。</summary>
+/// <summary>スキャンの進み具合。</summary>
+/// <param name="Doing">している間の文</param>
+/// <param name="Done">終わったときの文</param>
+public sealed record ScanStage(string Doing, string Done);
+
 public sealed record ScannedPage(byte[] Data, string ContentType, int Dpi, bool IsBack, bool FromFeeder);
 
 /// <summary>LAN 経由の標準方式 eSCL でスキャンする。メーカーのドライバーは要らない。</summary>
@@ -116,10 +121,11 @@ public sealed class ScannerClient(Uri baseUri)
 
     /// <summary>スキャンして、届いたページから順に渡す。</summary>
     public async IAsyncEnumerable<ScannedPage> ScanAsync(
-        ScanSettings settings, ScannerInfo info,
+        ScanSettings settings, ScannerInfo info, Action<ScanStage>? progress = null,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
     {
         var client = NewClient(ct);
+        progress?.Invoke(new("プリンターに接続しています…", $"{info.Name} に接続しました"));
         var status = await Guard(() => client.GetStatus(), ct);
         if (status.State == EsclScannerState.Processing) throw new ScanException("スキャナーが使用中です。終わってからもう一度押してください。");
         if (status.State is EsclScannerState.Stopped or EsclScannerState.Down)
@@ -140,12 +146,17 @@ public sealed class ScannerClient(Uri baseUri)
                    ?? throw new ScanException(feeder ? "この機種ではADFを使えません。" : "この機種では原稿台を使えません。");
         var request = BuildRequest(settings, caps, feeder, duplex);
 
+        var how = feeder ? $"ADF・{(duplex ? "両面" : "片面")}" : "原稿台";
+        progress?.Invoke(new($"スキャンを始めています…（{how}・{request.XResolution}dpi）", $"スキャンを始めました（{how}・{request.XResolution}dpi）"));
         var job = await Guard(() => client.CreateScanJob(request), ct);
         var finished = false;
         try
         {
             for (var i = 0; ; i++)
             {
+                // ADF に何枚あるかは、終わるまで分からない
+                var what = !feeder ? "原稿台" : !duplex ? $"ADF {i + 1}枚目" : $"ADF {i / 2 + 1}枚目の{(i % 2 == 0 ? "表" : "裏")}";
+                progress?.Invoke(new($"{what}を読み取っています…", $"{what}を読み取りました"));
                 var doc = await Guard(() => client.NextDocument(job), ct);
                 if (doc?.Data is not { Length: > 0 }) break;
                 yield return new ScannedPage(doc.Data, doc.ContentType ?? "image/jpeg", request.XResolution, duplex && i % 2 == 1, feeder);

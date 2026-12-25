@@ -9,6 +9,9 @@ namespace ScanHunter.App.Services;
 
 public sealed record Preset(string Name, ScanSettings Scan, Corrections Corrections);
 
+/// <summary>ウィンドウの場所（画面のピクセル。左や上の画面では負になる）と大きさ。最大化していても、戻したときの値を持つ。</summary>
+public sealed record WindowPlace(int X, int Y, double Width, double Height, bool Maximized);
+
 public sealed record AppSettings
 {
     public string ScannerHost { get; init; } = "";
@@ -17,6 +20,7 @@ public sealed record AppSettings
     public string NameTemplate { get; init; } = PageExporter.DefaultNameTemplate;
     public bool SkipBlankPages { get; init; } = true;
     public bool OpenFolderAfterSave { get; init; } = true;
+    public WindowPlace? Window { get; init; }
     public bool AskOnStart { get; init; } = true;
     public ScanSettings Scan { get; init; } = new();
     public Corrections Corrections { get; init; } = new();

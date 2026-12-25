@@ -56,11 +56,25 @@
     </Style>
     <!-- 絵や大小のある選択ボタン。余白は中身の側で決める -->
     <Style Selector="ListBox.opt ListBoxItem"><Setter Property="Padding" Value="0" /></Style>
-    <Style Selector="ListBox.opt StackPanel.o"><Setter Property="Margin" Value="6,6" /></Style>
-    <Style Selector="ListBox.opt StackPanel.o TextBlock"><Setter Property="FontSize" Value="13" /></Style>
-    <Style Selector="ListBox.paper StackPanel.o TextBlock"><Setter Property="FontSize" Value="15" /><Setter Property="MinWidth" Value="48" /><Setter Property="TextAlignment" Value="Center" /></Style>
-    <Style Selector="ListBox.opt StackPanel.o.small"><Setter Property="Margin" Value="5,3" /></Style>
-    <Style Selector="ListBox.paper StackPanel.o.small TextBlock"><Setter Property="FontSize" Value="11" /><Setter Property="MinWidth" Value="0" /></Style>
+    <Style Selector="ListBox.opt StackPanel.o"><Setter Property="Margin" Value="9,6" /></Style>
+    <Style Selector="ListBox.opt StackPanel.o.big"><Setter Property="Margin" Value="20,7" /></Style>
+    <Style Selector="ListBox.opt StackPanel.o.big TextBlock"><Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="ListBox.opt StackPanel.o.small"><Setter Property="Margin" Value="6,4" /></Style>
+    <Style Selector="ListBox.opt StackPanel.o.small TextBlock"><Setter Property="FontSize" Value="12" /></Style>
+    <Style Selector="ListBox.opt ListBoxItem"><Setter Property="VerticalAlignment" Value="Center" /></Style>
+    <!-- 手順の番号 -->
+    <Style Selector="Border.num">
+      <Setter Property="Width" Value="24" /><Setter Property="Height" Value="24" /><Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Background" Value="{DynamicResource Accent}" /><Setter Property="Margin" Value="0,0,8,0" />
+    </Style>
+    <Style Selector="Border.num TextBlock">
+      <Setter Property="Foreground" Value="White" /><Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="HorizontalAlignment" Value="Center" /><Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.wide">
+      <Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="Padding" Value="12,9" /><Setter Property="FontSize" Value="15" />
+    </Style>
     <Style Selector="ListBox.seg ListBoxItem:selected">
       <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
     </Style>

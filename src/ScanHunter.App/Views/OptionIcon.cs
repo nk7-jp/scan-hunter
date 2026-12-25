@@ -40,6 +40,30 @@ public sealed class OptionIcon : Control
                 c.DrawRectangle(Brushes.Transparent, pen, new Rect(2.5, 5.5, 9.5, 12.5), 1, 1);
                 for (var y = 9; y <= 15; y += 3) c.DrawLine(thin, new Point(4.7, y), new Point(9.8, y));
                 break;
+            case "pdf": // 角を折った紙に赤い帯
+                Page();
+                c.DrawRectangle(Red, null, new Rect(2, 9.5, 11, 5.5), 1, 1);
+                break;
+            case "jpeg": // 山と太陽の写真
+                Photo();
+                break;
+            case "png": // 市松模様の写真
+                using (c.PushOpacity(0.35))
+                    for (var i = 0; i < 6; i++) c.DrawRectangle(ink, null, new Rect(2.5 + i % 3 * 5 + (i > 2 ? 2.5 : 0), i > 2 ? 10 : 4, 2.5, 6));
+                Photo();
+                break;
+            case "save": // 受け皿に入る矢印
+                c.DrawLine(pen, new Point(10, 2.5), new Point(10, 12));
+                c.DrawLine(pen, new Point(6, 8.2), new Point(10, 12.2));
+                c.DrawLine(pen, new Point(14, 8.2), new Point(10, 12.2));
+                c.DrawLine(pen, new Point(3, 12.5), new Point(3, 17));
+                c.DrawLine(pen, new Point(3, 17), new Point(17, 17));
+                c.DrawLine(pen, new Point(17, 17), new Point(17, 12.5));
+                break;
+            case "scan": // 紙と読み取りの光
+                c.DrawRectangle(null, pen, new Rect(5, 2, 10, 16), 1, 1);
+                c.DrawLine(new Pen(ink, 2), new Point(1.5, 10), new Point(18.5, 10));
+                break;
             case "color":
                 c.DrawEllipse(Red, null, new Point(10, 6.6), 4.6, 4.6);
                 using (c.PushOpacity(0.88))
@@ -56,6 +80,25 @@ public sealed class OptionIcon : Control
                 using (c.PushClip(new Rect(10, 0, 10, 20))) c.DrawEllipse(Black, null, center, 7.2, 7.2);
                 c.DrawEllipse(null, pen, center, 7.2, 7.2);
                 break;
+        }
+
+        void Page()
+        {
+            c.DrawLine(pen, new Point(5, 2), new Point(12, 2));
+            c.DrawLine(pen, new Point(12, 2), new Point(16, 6));
+            c.DrawLine(pen, new Point(16, 6), new Point(16, 18));
+            c.DrawLine(pen, new Point(16, 18), new Point(5, 18));
+            c.DrawLine(pen, new Point(5, 18), new Point(5, 2));
+        }
+
+        void Photo()
+        {
+            c.DrawRectangle(null, pen, new Rect(2, 3.5, 16, 13), 1.5, 1.5);
+            c.DrawEllipse(ink, null, new Point(6.3, 7.3), 1.4, 1.4);
+            c.DrawLine(pen, new Point(3, 15), new Point(8, 10.5));
+            c.DrawLine(pen, new Point(8, 10.5), new Point(11, 13));
+            c.DrawLine(pen, new Point(11, 13), new Point(13.5, 9.5));
+            c.DrawLine(pen, new Point(13.5, 9.5), new Point(17, 13.5));
         }
 
         void Sheet(double x, double y)

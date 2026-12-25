@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -6,6 +7,8 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using ScanHunter.App.Services;
 using ScanHunter.App.ViewModels;
 
 namespace ScanHunter.App.Views;
@@ -19,10 +22,49 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Title = $"Scan Hunter {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
+        PositionChanged += (_, _) => Dispatcher.UIThread.Post(NotePlace, DispatcherPriority.Background);
+        SizeChanged += (_, _) => Dispatcher.UIThread.Post(NotePlace, DispatcherPriority.Background);
         _ = new PageDragger(PageList, DropLine, (page, at) => Vm?.MoveTo(page, at));
         HoldButton.AddHandler(PointerPressedEvent, (_, _) => Viewer.ShowOriginal = true, RoutingStrategies.Tunnel);
         HoldButton.AddHandler(PointerReleasedEvent, (_, _) => Viewer.ShowOriginal = false, RoutingStrategies.Tunnel, handledEventsToo: true);
         HoldButton.PointerCaptureLost += (_, _) => Viewer.ShowOriginal = false;
+    }
+
+    private PixelPoint _normalAt;
+    private Size _normalSize;
+
+    /// <summary>最大化していないときの場所と大きさを覚えておく。最大化を解いたときに、ここへ戻る。</summary>
+    private void NotePlace()
+    {
+        if (WindowState == WindowState.Normal && IsVisible) (_normalAt, _normalSize) = (Position, ClientSize);
+    }
+
+    /// <summary>前に閉じたときの場所と大きさで開く。その画面がもうなければ、大きさだけ使う。</summary>
+    public void Restore(WindowPlace? p)
+    {
+        if (p == null) return;
+        var area = Screens.All.Select(s => s.WorkingArea).FirstOrDefault(a => TitleVisible(p, a));
+        if (area != default)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Position = new PixelPoint(p.X, p.Y);
+        }
+        (Width, Height) = (Math.Max(MinWidth, p.Width), Math.Max(MinHeight, p.Height));
+        (_normalAt, _normalSize) = (new PixelPoint(p.X, p.Y), new Size(Width, Height));
+        if (p.Maximized) WindowState = WindowState.Maximized;
+    }
+
+    /// <summary>つかんで動かせるだけのタイトルバーが、この画面に出るか</summary>
+    internal static bool TitleVisible(WindowPlace p, PixelRect area) =>
+        p.Y >= area.Y - 20 && p.Y < area.Bottom - 40 && p.X + p.Width > area.X + 100 && p.X < area.Right - 100;
+
+    private void SavePlace()
+    {
+        NotePlace();
+        // 最大化したまま別の画面へ移したときは、次もその画面で開く
+        if (WindowState == WindowState.Maximized && Screens.ScreenFromWindow(this) is { } now && !now.Bounds.Contains(_normalAt + new PixelPoint(100, 20)))
+            _normalAt = now.WorkingArea.Position + new PixelPoint(40, 40);
+        if (_normalSize.Width > 0) Vm?.SaveWindow(new WindowPlace(_normalAt.X, _normalAt.Y, _normalSize.Width, _normalSize.Height, WindowState == WindowState.Maximized));
     }
 
     private void CloseFlyout(object? sender, RoutedEventArgs e) => AddPresetButton.Flyout?.Hide();
@@ -67,6 +109,7 @@ public partial class MainWindow : Window
     protected override async void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);
+        SavePlace();
         if (_closeConfirmed || Vm is not { } vm || !(vm.HasUnsaved || vm.IsSaving)) return;
         e.Cancel = true;
         if (vm.IsSaving) { vm.Message = "保存が終わるまでお待ちください。"; return; }
@@ -80,6 +123,7 @@ public partial class MainWindow : Window
         if (Vm is not { } vm || !await vm.DownloadUpdateAsync()) return;
         if (vm.IsScanning || vm.IsSaving) { vm.Message = "スキャンや保存が終わってから、もう一度「更新」を押してください。"; return; }
         if (vm.HasUnsaved && !await ConfirmAsync("まだ保存していないページがあります。保存せずに更新しますか？", "保存せずに更新")) return;
+        SavePlace(); // 新しい版は、こちらが閉じる前に設定を読む
         if (!await vm.InstallUpdateAsync()) return;
         _closeConfirmed = true;
         Close();

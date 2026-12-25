@@ -16,7 +16,9 @@ public class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var vm = new MainViewModel(SettingsStore.Default(), Updater.Default());
-            desktop.MainWindow = new MainWindow { DataContext = vm };
+            var window = new MainWindow { DataContext = vm };
+            window.Restore(vm.Window);
+            desktop.MainWindow = window;
             desktop.Exit += (_, _) => vm.Dispose();
             _ = vm.ConnectOnStartAsync();
             _ = vm.WatchUpdatesAsync();

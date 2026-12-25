@@ -70,7 +70,7 @@ public sealed class AppTests : IDisposable
         Store.Save(new AppSettings { ScannerHost = scanner.Host, SaveFolder = Path.Combine(_dir, "out"), NameTemplate = "見積", Scan = new ScanSettings { Dpi = 200 } });
         string? opened = null;
         using var vm = new MainViewModel(Store) { OpenFolder = f => opened = f };
-        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 860 };
+        var window = new MainWindow { DataContext = vm, Width = 1200, Height = 1700 };
         window.Show();
         vm.FinishAskingCommand.Execute(null);
         await vm.ConnectOnStartAsync();
@@ -79,6 +79,10 @@ public sealed class AppTests : IDisposable
 
         await vm.ScanCommand.ExecuteAsync(null);
         Assert.Equal(4, vm.Pages.Count);
+        Assert.All(vm.ScanSteps, s => Assert.Equal("✓", s.Mark));
+        Assert.EndsWith("に接続しました", vm.ScanSteps[0].Text);
+        Assert.Contains("ADF 2枚目の裏を読み取りました", vm.ScanSteps.Select(s => s.Text));
+        Assert.DoesNotContain(vm.ScanSteps, s => s.Text.Contains("3枚目")); // もうない紙は出さない
         Assert.False(vm.Pages[3].Included);
         Assert.All(vm.Pages, p => Assert.Equal("A4", p.Analysis.PaperLabel));
         Assert.Equal([OutputColor.Color, OutputColor.Gray, OutputColor.Gray, OutputColor.Gray], vm.Pages.Select(p => p.Color));
@@ -159,6 +163,40 @@ public sealed class AppTests : IDisposable
         again.UsePresetCommand.Execute(again.Presets[^1]);
         Assert.True(again.Presets[^1].IsActive);
     }, CancellationToken.None);
+
+    [Fact]
+    public Task 前に閉じたときの大きさで開く() => Session.Dispatch(() =>
+    {
+        using (var vm = new MainViewModel(Store))
+        {
+            var window = new MainWindow { DataContext = vm };
+            window.Restore(new WindowPlace(120, 90, 900, 1000, false));
+            window.Show();
+            window.Width = 1000;
+            Dispatcher.UIThread.RunJobs();
+            window.Close();
+        }
+        Assert.Equal((1000, 1000, false), (Store.Load().Window!.Width, Store.Load().Window!.Height, Store.Load().Window!.Maximized));
+
+        using (var vm = new MainViewModel(Store))
+        {
+            var window = new MainWindow { DataContext = vm };
+            window.Restore(vm.Window! with { Maximized = true });
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(WindowState.Maximized, window.WindowState);
+            window.Close();
+        }
+        var last = Store.Load().Window!;
+        Assert.Equal((1000, true), (last.Width, last.Maximized)); // 最大化を解いたときの大きさも残る
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(-5000, 1600, true)] // 左の画面
+    [InlineData(-5000, 100, false)] // 左の画面より上
+    [InlineData(200, 200, false)] // 外した画面
+    public void 見えない場所には開かない(int x, int y, bool visible) =>
+        Assert.Equal(visible, MainWindow.TitleVisible(new WindowPlace(x, y, 1000, 800, false), new PixelRect(-5760, 1502, 5760, 3240)));
 
     [Fact]
     public Task 起動時に設定を1回聞く() => Session.Dispatch(() =>

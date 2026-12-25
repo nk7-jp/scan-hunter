@@ -1,11 +1,11 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:ScanHunter.App.ViewModels" xmlns:v="using:ScanHunter.App.Views" xmlns:s="using:ScanHunter.Core.Scanning"
         x:Class="ScanHunter.App.Views.MainWindow" x:DataType="vm:MainViewModel" x:Name="Root"
-        Title="Scan Hunter" Icon="/Assets/icon.png" Width="1280" Height="820" MinWidth="980" MinHeight="600"
+        Title="Scan Hunter" Icon="/Assets/icon.png" Width="1280" Height="820" MinWidth="760" MinHeight="600"
         Background="{DynamicResource Panel}">
   <Window.Resources>
     <DataTemplate x:Key="OptionTemplate" x:DataType="vm:IOption">
-      <StackPanel Orientation="Horizontal" Spacing="4" Classes="o" Classes.small="{Binding Small}" HorizontalAlignment="Center" ToolTip.Tip="{Binding Tip}" Background="Transparent">
+      <StackPanel Orientation="Horizontal" Spacing="4" Classes="o" Classes.small="{Binding Small}" Classes.big="{Binding Big}" HorizontalAlignment="Center" ToolTip.Tip="{Binding Tip}" Background="Transparent">
         <v:OptionIcon Kind="{Binding Icon}" IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}" Width="18" Height="18" VerticalAlignment="Center" />
         <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
       </StackPanel>
@@ -57,44 +57,68 @@
       </DockPanel>
     </Border>
 
-    <!-- 右: 設定 -->
+    <!-- 右: 上から順に進む -->
     <Border DockPanel.Dock="Right" Width="318" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
-      <DockPanel>
-        <StackPanel DockPanel.Dock="Bottom" Margin="14,10,14,14" Spacing="6">
-          <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontWeight="SemiBold" />
-          <Button Classes="primary" Content="スキャン" Command="{Binding ScanCommand}" IsVisible="{Binding !IsScanning}" />
-          <Button Classes="primary" Content="中止" Command="{Binding StopScanCommand}" IsVisible="{Binding IsScanning}" />
-          <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="12,8" Content="保存" Command="{Binding SaveCommand}" />
-        </StackPanel>
         <ScrollViewer>
           <StackPanel Margin="14,12" Spacing="14">
-            <StackPanel>
-              <TextBlock Classes="h" Text="サイズ" />
-              <ListBox Classes="seg opt paper" ItemsSource="{Binding Papers}" SelectedItem="{Binding SelectedPaper}" ItemTemplate="{StaticResource OptionTemplate}" MaxWidth="292" HorizontalAlignment="Left" />
-              <CheckBox Content="定型サイズ（A4・A5・B5など）に合わせる" IsChecked="{Binding StandardSizes}" IsVisible="{Binding IsAutoPaper}" />
+
+            <StackPanel Spacing="8">
+              <DockPanel>
+                <Border DockPanel.Dock="Left" Classes="num"><TextBlock Text="1" /></Border>
+                <TextBlock Text="設定" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </DockPanel>
+              <StackPanel>
+                <TextBlock Classes="h" Text="サイズ" />
+                <ListBox Classes="seg opt" ItemsSource="{Binding Papers}" SelectedItem="{Binding SelectedPaper}" ItemTemplate="{StaticResource OptionTemplate}" />
+                <CheckBox Content="定型サイズ（A4・A5・B5など）に合わせる" IsChecked="{Binding StandardSizes}" IsVisible="{Binding IsAutoPaper}" />
+              </StackPanel>
+              <StackPanel>
+                <TextBlock Classes="h" Text="読み取り" />
+                <ListBox Classes="seg opt" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource}" ItemTemplate="{StaticResource OptionTemplate}" />
+                <ListBox Classes="seg opt" ItemsSource="{Binding Sides}" SelectedItem="{Binding SelectedSide}" IsEnabled="{Binding SideEnabled}" ItemTemplate="{StaticResource OptionTemplate}" />
+              </StackPanel>
+              <StackPanel>
+                <TextBlock Classes="h" Text="色" />
+                <ListBox Classes="seg opt" ItemsSource="{Binding Colors}" SelectedItem="{Binding SelectedColor}" ItemTemplate="{StaticResource OptionTemplate}" />
+              </StackPanel>
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="h" Text="解像度" VerticalAlignment="Center" Margin="0" />
+                <ComboBox Grid.Column="1" Width="130" ItemsSource="{Binding Resolutions}" SelectedItem="{Binding SelectedResolution}" DisplayMemberBinding="{Binding Label}" />
+              </Grid>
             </StackPanel>
-            <StackPanel>
-              <TextBlock Classes="h" Text="読み取り" />
-              <ListBox Classes="seg" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource}" DisplayMemberBinding="{Binding Label}" />
-              <ListBox Classes="seg opt" ItemsSource="{Binding Sides}" SelectedItem="{Binding SelectedSide}" IsEnabled="{Binding SideEnabled}" ItemTemplate="{StaticResource OptionTemplate}" />
+
+            <Border Height="1" Background="{DynamicResource Line}" />
+            <StackPanel Spacing="8">
+              <DockPanel>
+                <Border DockPanel.Dock="Left" Classes="num"><TextBlock Text="2" /></Border>
+                <TextBlock Text="スキャン" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </DockPanel>
+              <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Classes="sub" />
+              <Button x:Name="ScanButton" Classes="primary" Command="{Binding ScanCommand}" IsVisible="{Binding !IsScanning}">
+                <StackPanel Orientation="Horizontal" Spacing="7"><v:OptionIcon Kind="scan" Width="20" Height="20" /><TextBlock Text="スキャン" VerticalAlignment="Center" /></StackPanel>
+              </Button>
+              <Button Classes="primary" Content="中止" Command="{Binding StopScanCommand}" IsVisible="{Binding IsScanning}" />
+              <ProgressBar IsIndeterminate="{Binding IsScanning}" IsVisible="{Binding IsScanning}" Height="3" MinHeight="3" />
+              <ItemsControl ItemsSource="{Binding ScanSteps}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ScanStep">
+                    <Grid ColumnDefinitions="20,*" Margin="0,1">
+                      <TextBlock Text="{Binding Mark}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" />
+                      <TextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
             </StackPanel>
-            <StackPanel>
-              <TextBlock Classes="h" Text="色" />
-              <ListBox Classes="seg opt" ItemsSource="{Binding Colors}" SelectedItem="{Binding SelectedColor}" ItemTemplate="{StaticResource OptionTemplate}" />
-            </StackPanel>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="h" Text="解像度" VerticalAlignment="Center" Margin="0" />
-              <ComboBox Grid.Column="1" Width="130" ItemsSource="{Binding Resolutions}" SelectedItem="{Binding SelectedResolution}" DisplayMemberBinding="{Binding Label}" />
-            </Grid>
-            <CheckBox Content="白紙のページは保存から外す" IsChecked="{Binding SkipBlankPages}" />
 
             <Border Height="1" Background="{DynamicResource Line}" />
             <StackPanel Spacing="4">
-              <Grid ColumnDefinitions="*,Auto,Auto">
-                <TextBlock Classes="h" Text="補正" VerticalAlignment="Center" Margin="0" />
-                <Button Grid.Column="1" Content="おすすめ" Command="{Binding ResetCorrectionsCommand}" Margin="0,0,4,0" />
-                <Button Grid.Column="2" Content="なし" Command="{Binding ClearCorrectionsCommand}" />
-              </Grid>
+              <DockPanel>
+                <Border DockPanel.Dock="Left" Classes="num"><TextBlock Text="3" /></Border>
+                <Button DockPanel.Dock="Right" Content="なし" Command="{Binding ClearCorrectionsCommand}" />
+                <Button DockPanel.Dock="Right" Content="おすすめ" Command="{Binding ResetCorrectionsCommand}" Margin="0,0,4,0" />
+                <TextBlock Text="補正" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </DockPanel>
               <CheckBox Content="このページだけに補正をかける" IsChecked="{Binding OnlyThisPage}" IsEnabled="{Binding HasPages}" />
               <CheckBox Content="傾きをまっすぐにする" IsChecked="{Binding Deskew}" />
               <CheckBox Content="原稿の向きを自動で直す" IsChecked="{Binding AutoTurn}" />
@@ -124,8 +148,12 @@
 
             <Border Height="1" Background="{DynamicResource Line}" />
             <StackPanel Spacing="6">
-              <TextBlock Classes="h" Text="保存" Margin="0" />
-              <ListBox Classes="seg" ItemsSource="{Binding Formats}" SelectedItem="{Binding SelectedFormat}" DisplayMemberBinding="{Binding Label}" />
+              <DockPanel>
+                <Border DockPanel.Dock="Left" Classes="num"><TextBlock Text="4" /></Border>
+                <TextBlock Text="保存" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </DockPanel>
+              <ListBox Classes="seg opt" ItemsSource="{Binding Formats}" SelectedItem="{Binding SelectedFormat}" ItemTemplate="{StaticResource OptionTemplate}" />
+              <CheckBox Content="白紙のページは保存から外す" IsChecked="{Binding SkipBlankPages}" />
               <TextBlock Classes="sub" Text="名前（{日付} と {時刻} は自動で入ります）" />
               <TextBox Text="{Binding NameTemplate}" />
               <TextBlock Classes="sub" Text="フォルダー" />
@@ -134,11 +162,14 @@
                 <TextBox Text="{Binding SaveFolder}" />
               </DockPanel>
               <CheckBox Content="保存したらフォルダーを開く" IsChecked="{Binding OpenFolderAfterSave}" ToolTip.Tip="すでに開いているときは、新しく開きません" />
+              <Button x:Name="SaveButton" Classes="wide" Classes.primary="{Binding HasUnsaved}" Command="{Binding SaveCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="7"><v:OptionIcon Kind="save" Width="20" Height="20" /><TextBlock Text="保存" VerticalAlignment="Center" /></StackPanel>
+              </Button>
             </StackPanel>
 
             <Border Height="1" Background="{DynamicResource Line}" />
-            <StackPanel Spacing="6">
-              <TextBlock Classes="h" Text="スキャナー" Margin="0" />
+            <Expander Header="スキャナーとアプリの設定" HorizontalAlignment="Stretch" IsExpanded="{Binding !IsConnected, Mode=OneWay}">
+              <StackPanel Spacing="8">
               <TextBlock Text="{Binding ScannerStatus}" TextWrapping="Wrap" />
               <ItemsControl ItemsSource="{Binding Found}">
                 <ItemsControl.ItemTemplate>
@@ -156,10 +187,9 @@
                 <Button Content="LANから探す" Command="{Binding FindCommand}" />
                 <Button Content="診断情報をコピー" Click="CopyDiagnostics" />
               </StackPanel>
-            </StackPanel>
-
-            <Border Height="1" Background="{DynamicResource Line}" />
-            <CheckBox Content="起動時に設定を聞く" IsChecked="{Binding AskOnStart}" />
+                <CheckBox Content="起動時に設定を聞く" IsChecked="{Binding AskOnStart}" />
+              </StackPanel>
+            </Expander>
             <Grid ColumnDefinitions="*,Auto">
               <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="{Binding VersionText}" />
@@ -169,7 +199,6 @@
             </Grid>
           </StackPanel>
         </ScrollViewer>
-      </DockPanel>
     </Border>
 
     <!-- 下: 知らせ -->
@@ -241,7 +270,7 @@
         </DockPanel>
         <StackPanel>
           <TextBlock Classes="h" Text="サイズ" />
-          <ListBox Classes="seg opt paper" ItemsSource="{Binding Papers}" SelectedItem="{Binding SelectedPaper}" ItemTemplate="{StaticResource OptionTemplate}" MaxWidth="292" HorizontalAlignment="Left" />
+          <ListBox Classes="seg opt" ItemsSource="{Binding Papers}" SelectedItem="{Binding SelectedPaper}" ItemTemplate="{StaticResource OptionTemplate}" />
               <CheckBox Content="定型サイズ（A4・A5・B5など）に合わせる" IsChecked="{Binding StandardSizes}" IsVisible="{Binding IsAutoPaper}" />
         </StackPanel>
         <StackPanel>
@@ -254,7 +283,7 @@
         </StackPanel>
         <StackPanel>
           <TextBlock Classes="h" Text="保存形式" />
-          <ListBox Classes="seg" ItemsSource="{Binding Formats}" SelectedItem="{Binding SelectedFormat}" DisplayMemberBinding="{Binding Label}" />
+          <ListBox Classes="seg opt" ItemsSource="{Binding Formats}" SelectedItem="{Binding SelectedFormat}" ItemTemplate="{StaticResource OptionTemplate}" />
         </StackPanel>
         <StackPanel>
           <TextBlock Classes="h" Text="ファイル名（{日付} と {時刻} は自動で入ります）" />
