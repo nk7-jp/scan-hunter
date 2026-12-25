@@ -12,21 +12,21 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with: { dotnet-version: 10.0.x }
       - run: dotnet test
       - run: dotnet publish src/ScanHunter.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish
       # 古い版（0.0.1）が、上でできた版に自分で入れ替わることを確かめる
       - run: dotnet publish src/ScanHunter.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -p:Version=0.0.1 -p:UpdateFeed=http://127.0.0.1:8123/latest.json -o old
       - run: python packaging/test-update.py old/ScanHunter.exe publish/ScanHunter.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: ScanHunter-Windows, path: publish/ScanHunter.exe, if-no-files-found: error }
   mac:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with: { dotnet-version: 10.0.x }
       - run: dotnet test
       - run: packaging/build-mac.sh artifacts
@@ -35,7 +35,7 @@ jobs:
       # 古い版（0.0.1）が、上でできた版に自分で入れ替わることを確かめる
       - run: packaging/build-mac.sh old -p:Version=0.0.1 -p:UpdateFeed=http://127.0.0.1:8123/latest.json
       - run: python3 packaging/test-update.py "old/Scan Hunter.app" ScanHunter-Mac.zip "artifacts/Scan Hunter.app"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: ScanHunter-Mac, path: ScanHunter-Mac.zip, if-no-files-found: error }
   # main に入った版の Release がまだなければ公開する。使っているアプリはこれを見て更新を知らせる
   release:
@@ -45,8 +45,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with: { path: dist, merge-multiple: true }
       - run: |
           tag="v$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' src/ScanHunter.App/ScanHunter.App.csproj)"
