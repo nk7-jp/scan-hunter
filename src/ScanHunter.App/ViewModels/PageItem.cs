@@ -21,6 +21,10 @@ public sealed partial class PageItem : ObservableObject, IDisposable
     /// <summary>保存に含めるか</summary>
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Dim))] public partial bool Included { get; set; }
     [ObservableProperty] public partial Corrections Corrections { get; set; }
+    /// <summary>補正を一旦オフにしているか</summary>
+    [ObservableProperty] public partial bool IsPlain { get; set; }
+    /// <summary>表示と保存に使う補正。オフの間も、向きと切り抜きは残す（ページが動かず、前後を見比べやすい）</summary>
+    public Corrections Effective => IsPlain ? Corrections.WithoutTone() : Corrections;
     [ObservableProperty] public partial int Turns { get; set; }
 
     /// <summary>自動で直した分と、手で回した分を合わせた回数</summary>
@@ -39,13 +43,14 @@ public sealed partial class PageItem : ObservableObject, IDisposable
         => (_file, Dpi, Analysis, ColorChoice, Corrections, Included) = (file, dpi, analysis, color, c, included);
 
     /// <summary>届いた画像を一時フォルダーに置き、傾きやサイズを調べる。</summary>
-    public static PageItem Create(ScannedPage page, ScanSettings s, Corrections c, bool skipBlank, string tempDir, string? frontLabel = null)
+    public static PageItem Create(ScannedPage page, ScanSettings s, Corrections c, bool plain, bool skipBlank, string tempDir, string? frontLabel = null)
     {
         using var bmp = PageRenderer.Decode(page.Data);
         var analysis = PageAnalyzer.Analyze(bmp, page.Dpi, s.Paper, page.FromFeeder, s.StandardSizes, page.IsBack ? frontLabel : null);
         var file = Path.Combine(tempDir, Guid.NewGuid().ToString("N"));
         File.WriteAllBytes(file, page.Data);
         var item = new PageItem(file, page.Dpi, analysis, s.Color, c, !(skipBlank && analysis.IsBlank));
+        item.IsPlain = plain;
         item.Thumbnail = item.MakeThumbnail(bmp);
         return item;
     }
@@ -55,7 +60,7 @@ public sealed partial class PageItem : ObservableObject, IDisposable
     private Bitmap MakeThumbnail(SKBitmap original)
     {
         using var small = PageRenderer.Shrink(original, 520);
-        using var r = PageRenderer.Render(small, Dpi * (double)small.Width / original.Width, Analysis, Corrections, Color, AllTurns);
+        using var r = PageRenderer.Render(small, Dpi * (double)small.Width / original.Width, Analysis, Effective, Color, AllTurns);
         return r.ToAvalonia();
     }
 
@@ -67,7 +72,7 @@ public sealed partial class PageItem : ObservableObject, IDisposable
 
     public ExportPage ToExport()
     {
-        var (c, turns) = (Corrections, AllTurns);
+        var (c, turns) = (Effective, AllTurns);
         return new ExportPage(() => { using var o = LoadOriginal(); return PageRenderer.Render(o, Dpi, Analysis, c, Color, turns); }, Dpi, Color);
     }
 

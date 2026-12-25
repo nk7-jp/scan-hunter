@@ -12,8 +12,9 @@ using SkiaSharp;
 namespace ScanHunter.App.ViewModels;
 
 /// <param name="Icon">OptionIcon の絵の名前</param>
-/// <param name="Small">あまり使わないので小さく出す</param>
-public sealed record Option<T>(string Label, T Value, string? Icon = null, string? Tip = null, bool Small = false) : IOption;
+/// <param name="Big">いつも使うので大きく出す</param>
+/// <param name="Small">小さく出す</param>
+public sealed record Option<T>(string Label, T Value, string? Icon = null, string? Tip = null, bool Small = false, bool Big = false) : IOption;
 
 /// <summary>画面のひな形から、値の型によらず使うためのもの</summary>
 public interface IOption
@@ -22,6 +23,24 @@ public interface IOption
     string? Icon { get; }
     string? Tip { get; }
     bool Small { get; }
+    bool Big { get; }
+}
+
+/// <summary>スキャンの進み具合の1行</summary>
+public sealed partial class ScanStep(string text) : ObservableObject
+{
+    [ObservableProperty] public partial string Text { get; set; } = text;
+    /// <summary>「…」進行中、「✓」済み、「✕」失敗</summary>
+    [ObservableProperty] public partial string Mark { get; set; } = "…";
+    public string? Done { get; init; }
+}
+
+/// <summary>仕上がりの選択肢1つ。今のページで試した見本を持つ</summary>
+public sealed partial class LookItem(Look look) : ObservableObject
+{
+    public Look Look { get; } = look;
+    [ObservableProperty] public partial Bitmap? Sample { get; set; }
+    [ObservableProperty] public partial bool IsActive { get; set; }
 }
 
 public sealed partial class PresetItem(Preset preset) : ObservableObject
@@ -51,11 +70,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var s = store.Load();
         Host = s.ScannerHost; SaveFolder = s.SaveFolder; NameTemplate = s.NameTemplate; SkipBlankPages = s.SkipBlankPages; OpenFolderAfterSave = s.OpenFolderAfterSave;
         AskOnStart = IsAsking = s.AskOnStart;
+        Window = s.Window;
         foreach (var p in s.Presets) Presets.Add(new PresetItem(p));
         ShowCorrections(s.Corrections);
         Apply(s.Scan);
         Pages.CollectionChanged += (_, _) => { Renumber(); PagesChanged(); };
         Changed();
+        _ = RenderAsync(); // 仕上がりの見本
     }
 
     // ---- スキャナー ----
@@ -127,12 +148,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public IReadOnlyList<Option<string>> Papers { get; } = Paper.All.Select(p => new Option<string>(p.Name, p.Id,
         Tip: p.Id switch { "auto" => "紙の大きさを見て決めます", "receipt" => "幅100mmまで。長さは紙に合わせます", _ => $"{p.WidthMm}×{p.HeightMm}mm" },
-        Small: p.Id is not ("auto" or "a4" or "a5" or "b5"))).ToList();
-    public IReadOnlyList<Option<PaperSource>> Sources { get; } = [new("自動", PaperSource.Auto), new("ADF", PaperSource.Feeder), new("原稿台", PaperSource.Platen)];
+        Small: p.Id != "auto", Big: p.Id == "auto")).ToList();
+    public IReadOnlyList<Option<PaperSource>> Sources { get; } = [new("自動", PaperSource.Auto, Tip: "ADFに原稿があればADF、なければ原稿台で読みます", Big: true), new("ADF", PaperSource.Feeder, Small: true), new("原稿台", PaperSource.Platen, Small: true)];
     public IReadOnlyList<Option<bool>> Sides { get; } = [new("両面", true, "duplex"), new("片面", false, "simplex")];
-    public IReadOnlyList<Option<ColorChoice>> Colors { get; } = [new("自動", ColorChoice.Auto, Tip: "色が使われているページだけカラーにします"), new("カラー", ColorChoice.Color, "color"),
-        new("モノクロ", ColorChoice.Gray, "gray", "濃淡を残す。ふつうの書類や写真に"), new("白黒", ColorChoice.BlackWhite, "bw", "黒と白だけにする。文字だけの書類に")];
-    public IReadOnlyList<Option<FileFormat>> Formats { get; } = [new("PDF", FileFormat.Pdf), new("JPEG", FileFormat.Jpeg), new("PNG", FileFormat.Png)];
+    public IReadOnlyList<Option<ColorChoice>> Colors { get; } = [new("自動", ColorChoice.Auto, Tip: "色が使われているページだけカラーにします", Big: true), new("カラー", ColorChoice.Color, "color", Small: true),
+        new("モノクロ", ColorChoice.Gray, "gray", "濃淡を残す。ふつうの書類や写真に", Small: true), new("白黒", ColorChoice.BlackWhite, "bw", "黒と白だけにする。文字だけの書類に", Small: true)];
+    public IReadOnlyList<Option<FileFormat>> Formats { get; } = [new("PDF", FileFormat.Pdf, "pdf", "全ページを1つのファイルに"), new("JPEG", FileFormat.Jpeg, "jpeg", "1ページずつ画像に。写真向き"), new("PNG", FileFormat.Png, "png", "1ページずつ画像に。劣化なしで、ファイルは大きめ")];
     public ObservableCollection<Option<int>> Resolutions { get; } = [];
 
     [ObservableProperty] public partial Option<string>? SelectedPaper { get; set; }
@@ -218,20 +239,47 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         (Deskew, AutoTurn, Crop, Whiten, BleedThrough, TextDarken, Brightness, Contrast) =
             (c.Deskew, c.AutoTurn, c.Crop, c.Whiten, c.BleedThrough, c.TextDarken, c.Brightness, c.Contrast);
         if (common) _common = c;
+        MarkLook();
         _loading = was;
     }
 
-    [RelayCommand] private void ResetCorrections() => SetCorrections(new Corrections());
-    [RelayCommand] private void ClearCorrections() => SetCorrections(Corrections.None);
+    public IReadOnlyList<LookItem> Looks { get; } = Look.All.Select(l => new LookItem(l)).ToList();
+    public string LookHint => !CorrectionsOn ? "補正はオフです。このまま保存すると、色と傾きは元のままになります" : Looks.FirstOrDefault(l => l.IsActive)?.Look.Tip ?? "自分で調整した仕上がり";
 
-    private void SetCorrections(Corrections c)
+    [RelayCommand]
+    private void UseLook(LookItem l)
     {
-        ShowCorrections(c, common: false);
+        ShowCorrections(l.Look.ApplyTo(Corrections), common: false);
         CorrectionsChanged();
+    }
+
+    /// <summary>補正のスイッチ。選んだ補正は残したまま、全部のページで一旦オフにできる。次に起動したときはオンに戻る</summary>
+    [ObservableProperty] public partial bool CorrectionsOn { get; set; } = true;
+
+    partial void OnCorrectionsOnChanged(bool value)
+    {
+        foreach (var p in Pages) p.IsPlain = !value;
+        OnPropertyChanged(nameof(Comparing)); OnPropertyChanged(nameof(LookHint));
+        if (HasPages) IsSaved = false;
+        _ = RenderAsync();
+        QueueThumbnails(all: true);
+    }
+
+    /// <summary>補正をかける範囲</summary>
+    public IReadOnlyList<Option<bool>> Scopes { get; } = [new("全部のページ", false, "pages", "次のスキャンにも使います"), new("このページだけ", true, "page")];
+    public Option<bool>? SelectedScope { get => Scopes.First(o => o.Value == OnlyThisPage); set { if (value != null) OnlyThisPage = value.Value; } }
+    partial void OnOnlyThisPageChanged(bool value) => OnPropertyChanged(nameof(SelectedScope));
+
+    private void MarkLook()
+    {
+        var c = Corrections;
+        foreach (var l in Looks) l.IsActive = l.Look.Matches(c);
+        OnPropertyChanged(nameof(LookHint));
     }
 
     private void CorrectionsChanged()
     {
+        MarkLook();
         var c = Corrections;
         if (OnlyThisPage) { if (SelectedPage != null) SelectedPage.Corrections = c; }
         else
@@ -313,13 +361,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SaveSettings();
     }
 
+    /// <summary>前に閉じたときのウィンドウの場所と大きさ</summary>
+    public WindowPlace? Window { get; private set; }
+    public void SaveWindow(WindowPlace place) { Window = place; SaveSettings(); }
+
     private void SaveSettings()
     {
         try
         {
             _store.Save(new AppSettings
             {
-                ScannerHost = Host, SaveFolder = SaveFolder, NameTemplate = NameTemplate, SkipBlankPages = SkipBlankPages, AskOnStart = AskOnStart, OpenFolderAfterSave = OpenFolderAfterSave,
+                ScannerHost = Host, SaveFolder = SaveFolder, NameTemplate = NameTemplate, SkipBlankPages = SkipBlankPages, AskOnStart = AskOnStart, OpenFolderAfterSave = OpenFolderAfterSave, Window = Window,
                 Scan = Scan, Corrections = _common, Presets = Presets.Select(p => p.Preset).ToList(),
             });
         }
@@ -338,6 +390,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var (settings, corrections, skip) = (Scan, _common, SkipBlankPages);
         IsScanning = true;
+        ScanSteps.Clear();
         Message = "スキャンしています…";
         _scan = new CancellationTokenSource();
         var ct = _scan.Token;
@@ -345,34 +398,59 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         string? front = null;
         try
         {
-            await foreach (var raw in ScannerClient.ForHost(Host).ScanAsync(settings, _info!, ct))
+            await foreach (var raw in ScannerClient.ForHost(Host).ScanAsync(settings, _info!, s => NextStep(s.Doing, s.Done), ct))
             {
-                var item = await Task.Run(() => PageItem.Create(raw, settings, corrections, skip, _temp, front), CancellationToken.None);
+                NextStep($"{count + 1}ページ目のサイズと向きを調べています…", null);
+                var item = await Task.Run(() => PageItem.Create(raw, settings, corrections, !CorrectionsOn, skip, _temp, front), CancellationToken.None);
                 if (!raw.IsBack) front = item.Analysis.PaperLabel;
                 item.PropertyChanged += (_, e) =>
                 {
                     if (e.PropertyName is nameof(PageItem.Included)) { IsSaved = false; PagesChanged(); }
                 };
+                item.IsPlain = !CorrectionsOn; // 調べている間に切り替えたとき
                 Pages.Add(item);
                 IsSaved = false;
                 if (count == 0 || SelectedPage == null) SelectedPage = item;
                 count++;
                 if (!item.Included) blank++;
-                Message = $"{count}ページ読み取りました…";
             }
+            FinishStep("✓", keep: false);
             Message = count == 0 ? "ページが届きませんでした。原稿を確認してください。"
                 : $"{count}ページをスキャンしました。" + (blank > 0 ? $"白紙の{blank}ページは保存から外しています。" : "");
+            ScanSteps.Add(new ScanStep(Message) { Mark = count == 0 ? "✕" : "✓" });
         }
-        catch (OperationCanceledException) { Message = $"中止しました（{count}ページは残っています）。"; }
+        catch (OperationCanceledException) { FinishStep("✕"); Message = $"中止しました（{count}ページは残っています）。"; }
         catch (Exception e) when (e is ScanException or InvalidDataException or IOException)
         {
+            FinishStep("✕");
             Message = e.Message + (count > 0 ? $"（届いた{count}ページは残っています）" : "");
+            ScanSteps.Add(new ScanStep(Message) { Mark = "✕" });
         }
         finally
         {
             IsScanning = false;
             _scan.Dispose(); _scan = null;
         }
+    }
+
+    /// <summary>スキャンの進み具合。新しいものほど下</summary>
+    public ObservableCollection<ScanStep> ScanSteps { get; } = [];
+
+    private void NextStep(string doing, string? done)
+    {
+        FinishStep("✓");
+        while (ScanSteps.Count >= 7) ScanSteps.RemoveAt(2); // 接続と開始は残し、古いページから消す
+        ScanSteps.Add(new ScanStep(doing) { Done = done });
+        Message = doing;
+    }
+
+    /// <param name="keep">false なら、終わっていない最後の行を消す（もう原稿がなかったとき）</param>
+    private void FinishStep(string mark, bool keep = true)
+    {
+        if (ScanSteps.LastOrDefault() is not { Mark: "…" } last) return;
+        if (mark == "✓" && (!keep || last.Done == null)) { ScanSteps.Remove(last); return; }
+        last.Mark = mark;
+        if (mark == "✓") last.Text = last.Done!;
     }
 
     [RelayCommand] private void StopScan() => _scan?.Cancel();
@@ -388,9 +466,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void PagesChanged()
     {
-        OnPropertyChanged(nameof(HasPages)); OnPropertyChanged(nameof(PageSummary));
+        OnPropertyChanged(nameof(HasPages)); OnPropertyChanged(nameof(PageSummary)); OnPropertyChanged(nameof(HasUnsaved));
         SaveCommand.NotifyCanExecuteChanged(); ClearCommand.NotifyCanExecuteChanged();
     }
+
+    partial void OnIsSavedChanged(bool value) => OnPropertyChanged(nameof(HasUnsaved));
 
     private void Renumber() { for (var i = 0; i < Pages.Count; i++) Pages[i].Number = i + 1; }
 
@@ -419,10 +499,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if ((p ?? SelectedPage) is not { } page) return;
         int from = Pages.IndexOf(page), to = from + by;
-        if (from < 0 || to < 0 || to >= Pages.Count) return;
+        if (from < 0 || by == 0 || to < 0 || to >= Pages.Count) return;
         Pages.Move(from, to);
         SelectedPage = page;
         IsSaved = false;
+    }
+
+    /// <summary>ドラッグで並べ替える。</summary>
+    /// <param name="insertAt">今の並びで、このページの前に入れる。最後に置くならページ数</param>
+    public void MoveTo(PageItem page, int insertAt)
+    {
+        var from = Pages.IndexOf(page);
+        if (from < 0) return;
+        Move(page, (insertAt > from ? insertAt - 1 : insertAt) - from);
     }
 
     [RelayCommand]
@@ -455,6 +544,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial Bitmap? Before { get; private set; }
     [ObservableProperty] public partial Bitmap? After { get; private set; }
     [ObservableProperty] public partial bool Compare { get; set; } = true;
+    /// <summary>補正がオフなら、前後は同じなので境目を出さない</summary>
+    public bool Comparing => Compare && CorrectionsOn;
+    partial void OnCompareChanged(bool value) => OnPropertyChanged(nameof(Comparing));
 
     private sealed record Preview(PageItem Page, SKBitmap Small, double Dpi)
     {
@@ -480,8 +572,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 _again = false;
                 var page = SelectedPage;
-                if (page == null) { Before = After = null; continue; }
-                var (c, turns, cached) = (page.Corrections, page.AllTurns, _preview);
+                if (page == null) { Before = After = null; await RenderLooksAsync(null); continue; }
+                var (c, turns, cached) = (page.Effective, page.AllTurns, _preview);
                 var (preview, before, after) = await Task.Run(() =>
                 {
                     var pv = cached is { } x && x.Page == page ? x : Preview.Load(page);
@@ -496,19 +588,38 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 (Before, After) = (before, after);
                 // つまみを動かす間に大きな画像がたまらないよう、描き替えたあとで手放す
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => { oldBefore?.Dispose(); oldAfter?.Dispose(); }, Avalonia.Threading.DispatcherPriority.Background);
+                await RenderLooksAsync(preview);
             } while (_again);
         }
         catch (Exception e) when (e is IOException or InvalidDataException) { Message = "ページを表示できませんでした: " + e.Message; }
         finally { _rendering = false; }
     }
 
+    private object? _looksOf;
+
+    /// <summary>仕上がりの見本を、見ているページで作り直す。ページや向きが変わったときだけ。</summary>
+    private async Task RenderLooksAsync(Preview? pv)
+    {
+        var c = pv?.Page.Corrections;
+        object key = (pv?.Page, pv?.Page.AllTurns, c?.Deskew, c?.Crop);
+        if (key.Equals(_looksOf)) return;
+        _looksOf = key;
+        var turns = pv?.Page.AllTurns ?? 0;
+        var samples = await Task.Run(() =>
+        {
+            var made = pv == null ? LookSamples.RenderExample() : LookSamples.Render(pv.Small, pv.Dpi, pv.Page.Analysis, c!, pv.Page.Color, turns);
+            return made.Select(b => { using (b) return b.ToAvalonia(); }).ToList();
+        });
+        foreach (var (item, sample) in Looks.Zip(samples)) item.Sample = sample;
+    }
+
     private int _thumbTicket;
 
-    private async void QueueThumbnails()
+    private async void QueueThumbnails(bool all = false)
     {
         var ticket = ++_thumbTicket;
         await Task.Delay(400);
-        foreach (var p in OnlyThisPage && SelectedPage != null ? [SelectedPage] : Pages.ToArray())
+        foreach (var p in !all && OnlyThisPage && SelectedPage != null ? [SelectedPage] : Pages.ToArray())
         {
             if (ticket != _thumbTicket) return;
             try { await p.RefreshThumbnailAsync(); }

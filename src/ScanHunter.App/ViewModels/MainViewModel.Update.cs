@@ -64,9 +64,18 @@ public sealed partial class MainViewModel
     }
 
     /// <returns>新しい版を起動できたか。true ならこのアプリを終える</returns>
-    public bool InstallUpdate()
+    public async Task<bool> InstallUpdateAsync()
     {
-        try { _updater!.Install(); return true; }
-        catch (UpdateException e) { _downloaded = false; Message = e.Message; return false; }
+        IsUpdating = true;
+        try
+        {
+            Message = "新しい版に入れ替えています…";
+            if (await _updater!.InstallAsync()) return true;
+            UpdateLabel = null;
+            Message = "新しい版に入れ替えました。アプリを閉じて開き直してください。";
+        }
+        catch (UpdateException e) { _downloaded = false; Message = e.Message; }
+        finally { IsUpdating = false; }
+        return false;
     }
 }

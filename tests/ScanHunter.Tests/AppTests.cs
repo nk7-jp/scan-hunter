@@ -70,7 +70,7 @@ public sealed class AppTests : IDisposable
         Store.Save(new AppSettings { ScannerHost = scanner.Host, SaveFolder = Path.Combine(_dir, "out"), NameTemplate = "見積", Scan = new ScanSettings { Dpi = 200 } });
         string? opened = null;
         using var vm = new MainViewModel(Store) { OpenFolder = f => opened = f };
-        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 860 };
+        var window = new MainWindow { DataContext = vm, Width = 1200, Height = 1700 };
         window.Show();
         vm.FinishAskingCommand.Execute(null);
         await vm.ConnectOnStartAsync();
@@ -79,6 +79,10 @@ public sealed class AppTests : IDisposable
 
         await vm.ScanCommand.ExecuteAsync(null);
         Assert.Equal(4, vm.Pages.Count);
+        Assert.All(vm.ScanSteps, s => Assert.Equal("✓", s.Mark));
+        Assert.EndsWith("に接続しました", vm.ScanSteps[0].Text);
+        Assert.Contains("ADF 2枚目の裏を読み取りました", vm.ScanSteps.Select(s => s.Text));
+        Assert.DoesNotContain(vm.ScanSteps, s => s.Text.Contains("3枚目")); // もうない紙は出さない
         Assert.False(vm.Pages[3].Included);
         Assert.All(vm.Pages, p => Assert.Equal("A4", p.Analysis.PaperLabel));
         Assert.Equal([OutputColor.Color, OutputColor.Gray, OutputColor.Gray, OutputColor.Gray], vm.Pages.Select(p => p.Color));
@@ -87,6 +91,28 @@ public sealed class AppTests : IDisposable
         Shot(window, "2_scanned.png");
         window.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
         Shot(window, "3_dark.png");
+
+        // 仕上がりの見本を選ぶ。傾きなどの設定は変えない
+        await Until(() => vm.Looks.All(l => l.Sample != null), "見本");
+        Assert.Equal("おすすめ", vm.Looks.Single(l => l.IsActive).Look.Name);
+        vm.Deskew = false;
+        vm.UseLookCommand.Execute(vm.Looks[1]);
+        Assert.Equal((100, false, true), (vm.Pages[1].Corrections.Whiten, vm.Deskew, vm.Looks[1].IsActive));
+        vm.Deskew = true;
+        vm.UseLookCommand.Execute(vm.Looks[0]);
+        Assert.Equal(new Corrections(), vm.Corrections);
+
+        // 一旦オフにしても、選んだ補正は残る
+        vm.CorrectionsOn = false;
+        Assert.All(vm.Pages, p => Assert.Equal((0, false, true, 80), (p.Effective.Whiten, p.Effective.Deskew, p.Effective.Crop, p.Corrections.Whiten)));
+        Assert.False(vm.Comparing);
+        await Task.Delay(1500);
+        Shot(window, "6_off.png");
+        vm.CorrectionsOn = true;
+        window.FindControl<Expander>("FineTune")!.IsExpanded = true;
+        await Task.Delay(400);
+        Shot(window, "7_fine.png");
+        Assert.All(vm.Pages, p => Assert.Equal(p.Corrections, p.Effective));
 
         // 「このページだけ」はほかのページを変えない
         vm.OnlyThisPage = true;
@@ -101,6 +127,34 @@ public sealed class AppTests : IDisposable
         vm.MoveDownCommand.Execute(null);
         Assert.Equal([1, 2, 3, 4], vm.Pages.Select(p => p.Number));
         Assert.True(vm.HasUnsaved);
+
+        // 2ページ目の絵をつかんで、1ページ目の上へ。次に、一番下へ
+        var list = window.FindControl<ListBox>("PageList")!;
+        Point At(int i, double y)
+        {
+            Dispatcher.UIThread.RunJobs();
+            var c = list.ContainerFromIndex(i)!;
+            return c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height * y), window)!.Value;
+        }
+        void Drag(Point from, Point to, bool cancel = false)
+        {
+            window.MouseDown(from, Avalonia.Input.MouseButton.Left);
+            window.MouseMove(from + (to - from) / 2);
+            window.MouseMove(to);
+            if (cancel) window.KeyPressQwerty(Avalonia.Input.PhysicalKey.Escape, Avalonia.Input.RawInputModifiers.None);
+            else Shot(window, "5_drag.png");
+            window.MouseUp(to, Avalonia.Input.MouseButton.Left);
+        }
+        var before = vm.Pages.ToArray();
+        Drag(At(1, 0.4), At(0, 0.1), cancel: true);
+        Assert.Equal(before, vm.Pages);
+        Drag(At(1, 0.4), At(0, 0.1));
+        Assert.Equal([before[1], before[0], before[2], before[3]], vm.Pages);
+        Assert.Same(before[1], vm.SelectedPage);
+        Assert.Equal([1, 2, 3, 4], vm.Pages.Select(p => p.Number));
+        Drag(At(0, 0.4), At(1, 0.9));
+        Assert.Equal(before, vm.Pages);
+        Assert.False(window.FindControl<Border>("DropLine")!.IsVisible);
         await vm.SaveCommand.ExecuteAsync(null);
         Assert.False(vm.HasUnsaved, vm.Message);
         Assert.Equal(Path.Combine(_dir, "out"), opened);
@@ -131,6 +185,40 @@ public sealed class AppTests : IDisposable
         again.UsePresetCommand.Execute(again.Presets[^1]);
         Assert.True(again.Presets[^1].IsActive);
     }, CancellationToken.None);
+
+    [Fact]
+    public Task 前に閉じたときの大きさで開く() => Session.Dispatch(() =>
+    {
+        using (var vm = new MainViewModel(Store))
+        {
+            var window = new MainWindow { DataContext = vm };
+            window.Restore(new WindowPlace(120, 90, 900, 1000, false));
+            window.Show();
+            window.Width = 1000;
+            Dispatcher.UIThread.RunJobs();
+            window.Close();
+        }
+        Assert.Equal((1000, 1000, false), (Store.Load().Window!.Width, Store.Load().Window!.Height, Store.Load().Window!.Maximized));
+
+        using (var vm = new MainViewModel(Store))
+        {
+            var window = new MainWindow { DataContext = vm };
+            window.Restore(vm.Window! with { Maximized = true });
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(WindowState.Maximized, window.WindowState);
+            window.Close();
+        }
+        var last = Store.Load().Window!;
+        Assert.Equal((1000, true), (last.Width, last.Maximized)); // 最大化を解いたときの大きさも残る
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(-5000, 1600, true)] // 左の画面
+    [InlineData(-5000, 100, false)] // 左の画面より上
+    [InlineData(200, 200, false)] // 外した画面
+    public void 見えない場所には開かない(int x, int y, bool visible) =>
+        Assert.Equal(visible, MainWindow.TitleVisible(new WindowPlace(x, y, 1000, 800, false), new PixelRect(-5760, 1502, 5760, 3240)));
 
     [Fact]
     public Task 起動時に設定を1回聞く() => Session.Dispatch(() =>

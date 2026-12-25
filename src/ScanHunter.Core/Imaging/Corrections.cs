@@ -22,6 +22,9 @@ public sealed record Corrections
     /// <summary>コントラスト -100〜100</summary>
     public int Contrast { get; init; }
 
+    /// <summary>色・濃さ・傾きの補正だけを外したもの</summary>
+    public Corrections WithoutTone() => None with { AutoTurn = AutoTurn, Crop = Crop };
+
     public static readonly Corrections None = new()
     {
         Deskew = false, AutoTurn = false, Crop = false, Whiten = 0, BleedThrough = 0, TextDarken = 0,

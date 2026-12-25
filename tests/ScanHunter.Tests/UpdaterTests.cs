@@ -71,7 +71,7 @@ public sealed class UpdaterTests : IDisposable
         await u.DownloadAsync((await u.CheckAsync())!);
         Assert.Equal("古い版", File.ReadAllText(Exe));
         string? launched = null;
-        u.Install(p => launched = p);
+        Assert.True(await u.InstallAsync(p => launched = p));
         Assert.Equal(Exe, launched);
         Assert.Equal("新しい版", File.ReadAllText(Exe));
         await u.CleanUpAsync();
@@ -90,12 +90,41 @@ public sealed class UpdaterTests : IDisposable
     }
 
     [Fact]
+    public async Task ウイルス対策ソフトの検査中なら_待って起動し直す()
+    {
+        Publish("0.2.0");
+        var u = Make();
+        await u.DownloadAsync((await u.CheckAsync())!);
+        var tries = 0;
+        Assert.True(await u.InstallAsync(_ => { if (++tries < 4) throw new System.ComponentModel.Win32Exception("使用中"); }, TimeSpan.Zero));
+        Assert.Equal((4, "新しい版"), (tries, File.ReadAllText(Exe)));
+    }
+
+    [Fact]
+    public async Task 起動も削除もできなければ_新しい版を残す()
+    {
+        if (!OperatingSystem.IsWindows()) return; // 開いているファイルを消せないのは Windows だけ
+        Publish("0.2.0");
+        var u = Make();
+        await u.DownloadAsync((await u.CheckAsync())!);
+        FileStream? held = null;
+        Assert.False(await u.InstallAsync(p =>
+        {
+            held ??= new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.Read);
+            throw new System.ComponentModel.Win32Exception("使用中");
+        }, TimeSpan.Zero));
+        held!.Dispose();
+        Assert.Equal("新しい版", File.ReadAllText(Exe));
+    }
+
+    [Fact]
     public async Task 起動できなければ元の版に戻す()
     {
         Publish("0.2.0");
         var u = Make();
         await u.DownloadAsync((await u.CheckAsync())!);
-        Assert.Throws<UpdateException>(() => u.Install(_ => throw new System.ComponentModel.Win32Exception("止められた")));
+        var e = await Assert.ThrowsAsync<UpdateException>(() => u.InstallAsync(_ => throw new System.ComponentModel.Win32Exception("止められた"), TimeSpan.Zero));
+        Assert.Contains("止められた", e.Message);
         Assert.Equal("古い版", File.ReadAllText(Exe));
         Assert.Equal([Exe], Directory.GetFiles(_dir));
     }
