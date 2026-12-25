@@ -25,9 +25,6 @@ public partial class MainWindow : Window
         PositionChanged += (_, _) => Dispatcher.UIThread.Post(NotePlace, DispatcherPriority.Background);
         SizeChanged += (_, _) => Dispatcher.UIThread.Post(NotePlace, DispatcherPriority.Background);
         _ = new PageDragger(PageList, DropLine, (page, at) => Vm?.MoveTo(page, at));
-        HoldButton.AddHandler(PointerPressedEvent, (_, _) => Viewer.ShowOriginal = true, RoutingStrategies.Tunnel);
-        HoldButton.AddHandler(PointerReleasedEvent, (_, _) => Viewer.ShowOriginal = false, RoutingStrategies.Tunnel, handledEventsToo: true);
-        HoldButton.PointerCaptureLost += (_, _) => Viewer.ShowOriginal = false;
     }
 
     private PixelPoint _normalAt;

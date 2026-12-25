@@ -86,6 +86,17 @@
       <Setter Property="FontWeight" Value="SemiBold" /><Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="Padding" Value="12,9" /><Setter Property="FontSize" Value="15" />
     </Style>
+    <Style Selector="Button.tool, ToggleButton.tool"><Setter Property="Padding" Value="9,5" /><Setter Property="FontSize" Value="12" /></Style>
+    <!-- 仕上がりの見本と、絵のオン・オフ -->
+    <Style Selector="Button.look, ToggleButton.tile">
+      <Setter Property="Background" Value="{DynamicResource Card}" /><Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="2" /><Setter Property="CornerRadius" Value="7" /><Setter Property="Margin" Value="3" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.look"><Setter Property="Padding" Value="0" /></Style>
+    <Style Selector="Button.look.on"><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /><Setter Property="Background" Value="{DynamicResource AccentSoft}" /></Style>
+    <Style Selector="Button.look.on TextBlock"><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="ToggleButton.tile"><Setter Property="Padding" Value="2,8" /><Setter Property="FontSize" Value="12" /></Style>
     <Style Selector="Button.preset">
       <Setter Property="Background" Value="{DynamicResource Card}" /><Setter Property="BorderBrush" Value="{DynamicResource Line}" />
       <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="7" /><Setter Property="Padding" Value="12,7" />

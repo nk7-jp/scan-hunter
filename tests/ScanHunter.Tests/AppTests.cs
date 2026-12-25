@@ -92,6 +92,28 @@ public sealed class AppTests : IDisposable
         window.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
         Shot(window, "3_dark.png");
 
+        // 仕上がりの見本を選ぶ。傾きなどの設定は変えない
+        await Until(() => vm.Looks.All(l => l.Sample != null), "見本");
+        Assert.Equal("おすすめ", vm.Looks.Single(l => l.IsActive).Look.Name);
+        vm.Deskew = false;
+        vm.UseLookCommand.Execute(vm.Looks[1]);
+        Assert.Equal((100, false, true), (vm.Pages[1].Corrections.Whiten, vm.Deskew, vm.Looks[1].IsActive));
+        vm.Deskew = true;
+        vm.UseLookCommand.Execute(vm.Looks[0]);
+        Assert.Equal(new Corrections(), vm.Corrections);
+
+        // 一旦オフにしても、選んだ補正は残る
+        vm.CorrectionsOn = false;
+        Assert.All(vm.Pages, p => Assert.Equal((0, false, true, 80), (p.Effective.Whiten, p.Effective.Deskew, p.Effective.Crop, p.Corrections.Whiten)));
+        Assert.False(vm.Comparing);
+        await Task.Delay(1500);
+        Shot(window, "6_off.png");
+        vm.CorrectionsOn = true;
+        window.FindControl<Expander>("FineTune")!.IsExpanded = true;
+        await Task.Delay(400);
+        Shot(window, "7_fine.png");
+        Assert.All(vm.Pages, p => Assert.Equal(p.Corrections, p.Effective));
+
         // 「このページだけ」はほかのページを変えない
         vm.OnlyThisPage = true;
         vm.Whiten = 10;

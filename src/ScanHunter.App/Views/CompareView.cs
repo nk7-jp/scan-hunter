@@ -15,20 +15,17 @@ public sealed class CompareView : Control
     public static readonly StyledProperty<Bitmap?> BeforeProperty = AvaloniaProperty.Register<CompareView, Bitmap?>(nameof(Before));
     public static readonly StyledProperty<Bitmap?> AfterProperty = AvaloniaProperty.Register<CompareView, Bitmap?>(nameof(After));
     public static readonly StyledProperty<bool> CompareProperty = AvaloniaProperty.Register<CompareView, bool>(nameof(Compare), true);
-    /// <summary>押している間だけ、全面を補正前にする</summary>
-    public static readonly StyledProperty<bool> ShowOriginalProperty = AvaloniaProperty.Register<CompareView, bool>(nameof(ShowOriginal));
 
     public Bitmap? Before { get => GetValue(BeforeProperty); set => SetValue(BeforeProperty, value); }
     public Bitmap? After { get => GetValue(AfterProperty); set => SetValue(AfterProperty, value); }
     public bool Compare { get => GetValue(CompareProperty); set => SetValue(CompareProperty, value); }
-    public bool ShowOriginal { get => GetValue(ShowOriginalProperty); set => SetValue(ShowOriginalProperty, value); }
 
     private double _split = 0.5, _zoom = 1;
     private Vector _pan;
     private bool _dragSplit;
     private Point? _last;
 
-    static CompareView() => AffectsRender<CompareView>(BeforeProperty, AfterProperty, CompareProperty, ShowOriginalProperty);
+    static CompareView() => AffectsRender<CompareView>(BeforeProperty, AfterProperty, CompareProperty);
 
     public CompareView() => ClipToBounds = true;
 
@@ -59,8 +56,7 @@ public sealed class CompareView : Control
         var r = ImageRect(after);
         using (ctx.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = BitmapInterpolationMode.HighQuality }))
         {
-            if (Before is not { } before || (!Compare && !ShowOriginal)) { ctx.DrawImage(after, r); return; }
-            if (ShowOriginal) { ctx.DrawImage(before, r); DrawTag(ctx, "補正前", 12, false); return; }
+            if (Before is not { } before || !Compare) { ctx.DrawImage(after, r); return; }
             var x = SplitX(r);
             using (ctx.PushClip(new Rect(0, 0, x, Bounds.Height))) ctx.DrawImage(before, r);
             using (ctx.PushClip(new Rect(x, 0, Math.Max(0, Bounds.Width - x), Bounds.Height))) ctx.DrawImage(after, r);
@@ -98,7 +94,7 @@ public sealed class CompareView : Control
         if (After == null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if (e.ClickCount == 2) { Fit(); return; }
         var p = e.GetPosition(this);
-        _dragSplit = Compare && !ShowOriginal && Math.Abs(p.X - SplitX(ImageRect(After))) < 18;
+        _dragSplit = Compare && Math.Abs(p.X - SplitX(ImageRect(After))) < 18;
         _last = p;
         e.Pointer.Capture(this);
     }
