@@ -80,7 +80,8 @@ public sealed class AppTests : IDisposable
         Assert.Equal((1, true, false), (vm.Step, vm.ScanIsNext, vm.SaveIsNext));
         await vm.ScanCommand.ExecuteAsync(null);
         Assert.Equal((3, false, true), (vm.Step, vm.ScanIsNext, vm.SaveIsNext));
-        Assert.Equal([false, false, true, false], vm.Steps.Select(s => s.IsOpen));
+        Assert.Equal([false, false, true, true], vm.Steps.Select(s => s.IsOpen));
+        Assert.Equal([false, false, true, true], vm.Steps.Select(s => s.IsNow));
         await FitsMacScreen(window);
         Assert.Equal(4, vm.Pages.Count);
         Assert.All(vm.ScanSteps, s => Assert.Equal("✓", s.Mark));
@@ -341,7 +342,7 @@ public sealed class AppTests : IDisposable
         if (OperatingSystem.IsWindows()) Assert.False(FolderOpener.IsOpenInExplorer(_dir));
     }
 
-    /// <summary>横長の画面（MacBook Air の大きさ）でも、補正の段と保存のボタンが一度に見える</summary>
+    /// <summary>横長の画面（MacBook Air の大きさ）でも、補正と保存の段、保存のボタンが一度に見える</summary>
     private static async Task FitsMacScreen(MainWindow w)
     {
         var (width, height) = (w.Width, w.Height);
@@ -349,7 +350,7 @@ public sealed class AppTests : IDisposable
         await Task.Delay(1600); // ボタンの明滅が終わるまで
         Shot(w, "8_mac.png");
         double Bottom(string name) { var c = w.FindControl<Control>(name)!; return c.TranslatePoint(new Point(0, c.Bounds.Height), w)!.Value.Y; }
-        Assert.InRange(Bottom("Step3"), 0, Bottom("ScanButton") - 40);
+        Assert.InRange(Bottom("Step4"), 0, Bottom("ScanButton") - 40);
         Assert.InRange(Bottom("SaveButton"), 0, 800);
         (w.Width, w.Height) = (width, height);
         Dispatcher.UIThread.RunJobs();

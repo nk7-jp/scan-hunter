@@ -108,6 +108,13 @@
                 <TextBlock Classes="h" Text="解像度" VerticalAlignment="Center" Margin="0" />
                 <ComboBox Grid.Column="1" Width="130" ItemsSource="{Binding Resolutions}" SelectedItem="{Binding SelectedResolution}" DisplayMemberBinding="{Binding Label}" />
               </Grid>
+              <TextBlock Classes="h" Text="ファイル名と保存先" Margin="0" ToolTip.Tip="{}{日付} と {時刻} は自動で入ります" />
+              <TextBox Text="{Binding NameTemplate}" ToolTip.Tip="{}{日付} と {時刻} は自動で入ります" />
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="選ぶ" Click="PickFolder" Margin="6,0,0,0" />
+                <TextBox Text="{Binding SaveFolder}" />
+              </DockPanel>
+              <CheckBox Content="白紙のページは保存から外す" IsChecked="{Binding SkipBlankPages}" />
                 </StackPanel>
               </StackPanel>
             </Border>
@@ -236,15 +243,6 @@
                 <StackPanel Spacing="6" IsVisible="{Binding Steps[3].IsOpen}">
               <TextBlock Text="{Binding SaveError}" IsVisible="{Binding SaveError, Converter={x:Static ObjectConverters.IsNotNull}}" TextWrapping="Wrap" Foreground="{DynamicResource Danger}" />
               <ListBox Classes="seg opt" ItemsSource="{Binding Formats}" SelectedItem="{Binding SelectedFormat}" ItemTemplate="{StaticResource OptionTemplate}" />
-              <CheckBox Content="白紙のページは保存から外す" IsChecked="{Binding SkipBlankPages}" />
-              <TextBlock Classes="sub" Text="名前（{日付} と {時刻} は自動で入ります）" />
-              <TextBox Text="{Binding NameTemplate}" />
-              <TextBlock Classes="sub" Text="フォルダー" />
-              <DockPanel>
-                <Button DockPanel.Dock="Right" Content="選ぶ" Click="PickFolder" Margin="6,0,0,0" />
-                <TextBox Text="{Binding SaveFolder}" />
-              </DockPanel>
-              <CheckBox Content="保存したらフォルダーを開く" IsChecked="{Binding OpenFolderAfterSave}" ToolTip.Tip="すでに開いているときは、新しく開きません" />
                 </StackPanel>
               </StackPanel>
             </Border>
@@ -267,6 +265,7 @@
                 <Button Content="LANから探す" Command="{Binding FindCommand}" />
                 <Button Content="診断情報をコピー" Click="CopyDiagnostics" />
               </StackPanel>
+              <CheckBox Content="保存したらフォルダーを開く" IsChecked="{Binding OpenFolderAfterSave}" ToolTip.Tip="すでに開いているときは、新しく開きません" />
                 <CheckBox Content="起動時に設定を聞く" IsChecked="{Binding AskOnStart}" />
               </StackPanel>
             </Expander>
