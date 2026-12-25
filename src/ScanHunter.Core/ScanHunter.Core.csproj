@@ -6,6 +6,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Imaging/orientation.bin" LogicalName="orientation.bin" />
     <PackageReference Include="NAPS2.Escl" Version="1.6.1" />
     <!-- 画面側の Avalonia と同じ版にそろえる -->
     <PackageReference Include="SkiaSharp" Version="3.119.4" />

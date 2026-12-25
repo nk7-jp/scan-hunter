@@ -134,6 +134,30 @@ public class ImagingTests
         Assert.Equal(255, page.GetPixel(1, page.Height / 2).Red);
     }
 
+    [Theory]
+    [InlineData(148, 215, "A5")] // 紙送りの誤差で少し長く届いても定型にする
+    [InlineData(182, 251, "B5")]
+    [InlineData(210, 303, "A4")]
+    [InlineData(210, 291, "A4")]
+    public void 長さが少しずれても定型サイズの幅で中央を切り抜く(double w, double h, string name)
+    {
+        using var b = Gx7130Feeder(w, h, 233, 0);
+        var a = PageAnalyzer.Analyze(b, 200, Paper.Auto, fromFeeder: true);
+        Assert.Equal(name, a.PaperLabel);
+        Assert.InRange(a.Crop.Width * 215.9, w - 1, w + 1);
+        Assert.InRange((a.Crop.Left + a.Crop.Right) / 2, 0.498, 0.502);
+        Assert.Null(PageAnalyzer.Analyze(b, 200, Paper.Auto, fromFeeder: true, standardSizes: false).PaperLabel);
+    }
+
+    [Fact]
+    public void 裏面は表と同じサイズにする()
+    {
+        // 長さ 148mm は A5横・A6・はがきのどれもあり得る。白紙の裏は幅の手がかりが少ない
+        using var b = Gx7130Feeder(100, 148, 233, 0, text: false);
+        Assert.Equal("はがき", PageAnalyzer.Analyze(b, 200, Paper.Auto, fromFeeder: true, frontLabel: "はがき").PaperLabel);
+        Assert.Equal("A6", PageAnalyzer.Analyze(b, 200, Paper.Auto, fromFeeder: true, frontLabel: "A6").PaperLabel);
+    }
+
     [Fact]
     public void 定型でない長さは_下の埋め草だけ除く()
     {

@@ -3,6 +3,14 @@
         x:Class="ScanHunter.App.Views.MainWindow" x:DataType="vm:MainViewModel" x:Name="Root"
         Title="Scan Hunter" Icon="/Assets/icon.png" Width="1280" Height="820" MinWidth="980" MinHeight="600"
         Background="{DynamicResource Panel}">
+  <Window.Resources>
+    <DataTemplate x:Key="OptionTemplate" x:DataType="vm:IOption">
+      <StackPanel Orientation="Horizontal" Spacing="4" Classes="o" Classes.small="{Binding Small}" HorizontalAlignment="Center" ToolTip.Tip="{Binding Tip}" Background="Transparent">
+        <v:OptionIcon Kind="{Binding Icon}" IsVisible="{Binding Icon, Converter={x:Static ObjectConverters.IsNotNull}}" Width="18" Height="18" VerticalAlignment="Center" />
+        <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+      </StackPanel>
+    </DataTemplate>
+  </Window.Resources>
   <Window.KeyBindings>
     <KeyBinding Gesture="Ctrl+S" Command="{Binding SaveCommand}" />
     <KeyBinding Gesture="Cmd+S" Command="{Binding SaveCommand}" />
@@ -62,16 +70,17 @@
           <StackPanel Margin="14,12" Spacing="14">
             <StackPanel>
               <TextBlock Classes="h" Text="サイズ" />
-              <ListBox Classes="seg" ItemsSource="{Binding Papers}" SelectedItem="{Binding SelectedPaper}" DisplayMemberBinding="{Binding Label}" />
+              <ListBox Classes="seg opt paper" ItemsSource="{Binding Papers}" SelectedItem="{Binding SelectedPaper}" ItemTemplate="{StaticResource OptionTemplate}" MaxWidth="292" HorizontalAlignment="Left" />
+              <CheckBox Content="定型サイズ（A4・A5・B5など）に合わせる" IsChecked="{Binding StandardSizes}" IsVisible="{Binding IsAutoPaper}" />
             </StackPanel>
             <StackPanel>
               <TextBlock Classes="h" Text="読み取り" />
               <ListBox Classes="seg" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource}" DisplayMemberBinding="{Binding Label}" />
-              <ListBox Classes="seg" ItemsSource="{Binding Sides}" SelectedItem="{Binding SelectedSide}" IsEnabled="{Binding SideEnabled}" DisplayMemberBinding="{Binding Label}" />
+              <ListBox Classes="seg opt" ItemsSource="{Binding Sides}" SelectedItem="{Binding SelectedSide}" IsEnabled="{Binding SideEnabled}" ItemTemplate="{StaticResource OptionTemplate}" />
             </StackPanel>
             <StackPanel>
               <TextBlock Classes="h" Text="色" />
-              <ListBox Classes="seg" ItemsSource="{Binding Colors}" SelectedItem="{Binding SelectedColor}" DisplayMemberBinding="{Binding Label}" />
+              <ListBox Classes="seg opt" ItemsSource="{Binding Colors}" SelectedItem="{Binding SelectedColor}" ItemTemplate="{StaticResource OptionTemplate}" />
             </StackPanel>
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Classes="h" Text="解像度" VerticalAlignment="Center" Margin="0" />
@@ -88,6 +97,7 @@
               </Grid>
               <CheckBox Content="このページだけに補正をかける" IsChecked="{Binding OnlyThisPage}" IsEnabled="{Binding HasPages}" />
               <CheckBox Content="傾きをまっすぐにする" IsChecked="{Binding Deskew}" />
+              <CheckBox Content="原稿の向きを自動で直す" IsChecked="{Binding AutoTurn}" />
               <CheckBox Content="紙の端で切り抜く" IsChecked="{Binding Crop}" />
               <Grid ColumnDefinitions="104,*,34" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
                 <Grid.Styles>
@@ -123,6 +133,7 @@
                 <Button DockPanel.Dock="Right" Content="選ぶ" Click="PickFolder" Margin="6,0,0,0" />
                 <TextBox Text="{Binding SaveFolder}" />
               </DockPanel>
+              <CheckBox Content="保存したらフォルダーを開く" IsChecked="{Binding OpenFolderAfterSave}" ToolTip.Tip="すでに開いているときは、新しく開きません" />
             </StackPanel>
 
             <Border Height="1" Background="{DynamicResource Line}" />
@@ -226,15 +237,16 @@
         </DockPanel>
         <StackPanel>
           <TextBlock Classes="h" Text="サイズ" />
-          <ListBox Classes="seg" ItemsSource="{Binding Papers}" SelectedItem="{Binding SelectedPaper}" DisplayMemberBinding="{Binding Label}" />
+          <ListBox Classes="seg opt paper" ItemsSource="{Binding Papers}" SelectedItem="{Binding SelectedPaper}" ItemTemplate="{StaticResource OptionTemplate}" MaxWidth="292" HorizontalAlignment="Left" />
+              <CheckBox Content="定型サイズ（A4・A5・B5など）に合わせる" IsChecked="{Binding StandardSizes}" IsVisible="{Binding IsAutoPaper}" />
         </StackPanel>
         <StackPanel>
           <TextBlock Classes="h" Text="面" />
-          <ListBox Classes="seg" ItemsSource="{Binding Sides}" SelectedItem="{Binding SelectedSide}" IsEnabled="{Binding SideEnabled}" DisplayMemberBinding="{Binding Label}" />
+          <ListBox Classes="seg opt" ItemsSource="{Binding Sides}" SelectedItem="{Binding SelectedSide}" IsEnabled="{Binding SideEnabled}" ItemTemplate="{StaticResource OptionTemplate}" />
         </StackPanel>
         <StackPanel>
           <TextBlock Classes="h" Text="色" />
-          <ListBox Classes="seg" ItemsSource="{Binding Colors}" SelectedItem="{Binding SelectedColor}" DisplayMemberBinding="{Binding Label}" />
+          <ListBox Classes="seg opt" ItemsSource="{Binding Colors}" SelectedItem="{Binding SelectedColor}" ItemTemplate="{StaticResource OptionTemplate}" />
         </StackPanel>
         <StackPanel>
           <TextBlock Classes="h" Text="保存形式" />

@@ -7,6 +7,8 @@ public sealed record Corrections
 {
     /// <summary>傾きをまっすぐにする</summary>
     public bool Deskew { get; init; } = true;
+    /// <summary>文字の向きを見て、横倒しや逆さまの原稿を正しい向きに回す</summary>
+    public bool AutoTurn { get; init; } = true;
     /// <summary>紙の端で切り抜く（サイズ自動のとき）</summary>
     public bool Crop { get; init; } = true;
     /// <summary>地色を白くする 0〜100</summary>
@@ -22,7 +24,7 @@ public sealed record Corrections
 
     public static readonly Corrections None = new()
     {
-        Deskew = false, Crop = false, Whiten = 0, BleedThrough = 0, TextDarken = 0,
+        Deskew = false, AutoTurn = false, Crop = false, Whiten = 0, BleedThrough = 0, TextDarken = 0,
     };
 }
 
@@ -39,7 +41,9 @@ public readonly record struct CropBox(double Left, double Top, double Right, dou
 /// <param name="Crop">見つけた紙の範囲</param>
 /// <param name="PaperLabel">「A4」や「80×200mm」。判定できないときは null</param>
 /// <param name="EdgeCleanMm">ADF で紙のふちに出る影の線を消す幅</param>
-public sealed record PageAnalysis(double SkewDegrees, CropBox Crop, string? PaperLabel, bool IsBlank, bool IsColor, double EdgeCleanMm = 0);
+/// <param name="TurnsToFix">文字を正しい向きにするために時計回りに回す回数（90度単位）</param>
+public sealed record PageAnalysis(double SkewDegrees, CropBox Crop, string? PaperLabel, bool IsBlank, bool IsColor, double EdgeCleanMm = 0,
+    int TurnsToFix = 0);
 
 public enum OutputColor { Color, Gray, BlackWhite }
 

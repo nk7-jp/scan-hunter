@@ -68,7 +68,8 @@ public sealed class AppTests : IDisposable
     {
         using var scanner = new FakeScanner(Document(1.8, stamp: true), Document(-0.9), Document(1.2), Document(0, blank: true));
         Store.Save(new AppSettings { ScannerHost = scanner.Host, SaveFolder = Path.Combine(_dir, "out"), NameTemplate = "見積", Scan = new ScanSettings { Dpi = 200 } });
-        using var vm = new MainViewModel(Store);
+        string? opened = null;
+        using var vm = new MainViewModel(Store) { OpenFolder = f => opened = f };
         var window = new MainWindow { DataContext = vm, Width = 1280, Height = 860 };
         window.Show();
         vm.FinishAskingCommand.Execute(null);
@@ -102,6 +103,7 @@ public sealed class AppTests : IDisposable
         Assert.True(vm.HasUnsaved);
         await vm.SaveCommand.ExecuteAsync(null);
         Assert.False(vm.HasUnsaved, vm.Message);
+        Assert.Equal(Path.Combine(_dir, "out"), opened);
         var pdf = Assert.Single(Directory.GetFiles(Path.Combine(_dir, "out")));
         Assert.Equal("見積.pdf", Path.GetFileName(pdf));
         Assert.Contains("/Count 3", System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(pdf)));
@@ -196,6 +198,19 @@ public sealed class AppTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, "settings.json"), "{ こわれた");
         Assert.Equal(4, Store.Load().Presets.Count);
         Assert.True(File.Exists(Path.Combine(_dir, "settings.json.broken")));
+    }
+
+    [Theory]
+    [InlineData("a b", true)]
+    [InlineData("保存先", true)]
+    [InlineData("other", false)]
+    public void 開いているフォルダーかを見分ける(string name, bool same)
+    {
+        var url = new Uri(Path.Combine(_dir, name)).AbsoluteUri;
+        Assert.Equal(same, FolderOpener.SameFolder(url, Path.Combine(_dir, same ? name : "x") + Path.DirectorySeparatorChar));
+        Assert.False(FolderOpener.SameFolder("", _dir));
+        // 実際のエクスプローラーにも問い合わせてみる（Windows だけ）
+        if (OperatingSystem.IsWindows()) Assert.False(FolderOpener.IsOpenInExplorer(_dir));
     }
 
     private static void Shot(MainWindow w, string name)

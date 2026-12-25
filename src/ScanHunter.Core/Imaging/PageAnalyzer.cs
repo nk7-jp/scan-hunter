@@ -9,7 +9,10 @@ public static class PageAnalyzer
     private const double WorkDpi = 100;
     private const double MmPerPx = 25.4 / WorkDpi;
 
-    public static PageAnalysis Analyze(SKBitmap src, double dpi, Paper paper, bool fromFeeder = false)
+    /// <param name="standardSizes">サイズ自動のとき、定型サイズを基本に決める</param>
+    /// <param name="frontLabel">両面の裏なら、表で決まったサイズ。同じ紙なので、迷ったらこれに合わせる</param>
+    public static PageAnalysis Analyze(SKBitmap src, double dpi, Paper paper, bool fromFeeder = false,
+        bool standardSizes = true, string? frontLabel = null)
     {
         var k = Math.Min(1, WorkDpi / dpi);
         using var small = Pixels.Resize(src, (int)Math.Round(src.Width * k), (int)Math.Round(src.Height * k));
@@ -17,14 +20,16 @@ public static class PageAnalyzer
         using var level = RotateWithEdgeFill(small, -skew);
         var gray = Pixels.ToGray(level);
 
+        var standard = standardSizes && paper.Id == "auto";
         CropBox crop; string? label;
         if (paper.AutoCrop)
-            (crop, label) = (fromFeeder ? FindFeederPaper(Pixels.ToGray(small), small.Width, small.Height, skew) : null)
-                            ?? FindPaper(gray, level.Width, level.Height, paper);
+            (crop, label) = (fromFeeder ? FindFeederPaper(Pixels.ToGray(small), small.Width, small.Height, skew, standard, frontLabel) : null)
+                            ?? FindPaper(gray, level.Width, level.Height, paper, standard);
         else (crop, label) = (FixedCrop(level.Width, paper, fromFeeder), paper.Name);
 
         var (blank, color) = Content(level, crop);
-        return new PageAnalysis(skew, crop, label, blank, color, fromFeeder ? 0.8 : 0);
+        var a = new PageAnalysis(skew, crop, label, blank, color, fromFeeder ? 0.8 : 0);
+        return blank ? a : a with { TurnsToFix = TextOrientation.QuarterTurnsToFix(src, dpi, a) };
     }
 
     private static SKBitmap RotateWithEdgeFill(SKBitmap src, double degrees)
@@ -129,20 +134,26 @@ public static class PageAnalyzer
     /// 幅を明るさだけで決めるのは難しい。紙は原稿ガイドで中央にそろっている。
     /// </summary>
     /// <returns>埋められた余白がないときは null</returns>
-    private static (CropBox, string?)? FindFeederPaper(byte[] gray, int w, int h, double skew)
+    private static (CropBox, string?)? FindFeederPaper(byte[] gray, int w, int h, double skew, bool standard, string? frontLabel)
     {
         var end = h;
         while (end > 0 && gray.AsSpan((end - 1) * w, w).IndexOfAnyInRange((byte)0, (byte)253) < 0) end--;
         // 余白がなければ、紙の長さは分からない（または範囲いっぱいの紙）
         if ((h - end) * MmPerPx <= 3 || end * MmPerPx < 40) return null;
+        if (!standard) return (Box(w, end), null);
 
         var candidates = Paper.All.Where(p => p.WidthMm > 0 && !p.AutoCrop)
             .SelectMany(p => new[] { (p.Name, W: p.WidthMm, H: p.HeightMm), (p.Name, W: p.HeightMm, H: p.WidthMm) })
-            .Where(c => Math.Abs(c.H - end * MmPerPx) <= 4 && c.W <= w * MmPerPx + 1)
+            .Where(c => Math.Abs(c.H - end * MmPerPx) <= 8 && c.W <= w * MmPerPx + 1)
             .Select(c => (c.Name, c.W, c.H, Step: SideStep(c.W), Clean: NothingOutside(c.W)))
             .Where(c => c.Clean).ToList();
         if (candidates.Count == 0) return (Box(w, end), null);
 
+        if (candidates.Find(c => c.Name == frontLabel) is { Name: not null } same) return (Box(same.W / MmPerPx, end), same.Name);
+
+        // 長さがいちばん近いもの。はがき・A6・A5（横）は長さが同じなので、幅で見分ける
+        var nearest = candidates.Min(c => Math.Abs(c.H - end * MmPerPx));
+        candidates = candidates.Where(c => Math.Abs(c.H - end * MmPerPx) <= nearest + 1).ToList();
         // 紙のふちの影が幅の位置にあるものを選ぶ。どれにもなければ、切りすぎないよう一番広いもの
         var byEdge = candidates.MaxBy(c => c.Step);
         var best = byEdge.Step >= 6 ? byEdge : candidates.MaxBy(c => c.W);
@@ -210,7 +221,7 @@ public static class PageAnalyzer
     /// 紙のふちは、背景との明るさの差か細い影の線として、長くまっすぐ続く。それを四方から探す。
     /// 見つからないとき、または外側に何か写っているときは切り抜かない。
     /// </summary>
-    internal static (CropBox, string?) FindPaper(byte[] gray, int w, int h, Paper paper)
+    internal static (CropBox, string?) FindPaper(byte[] gray, int w, int h, Paper paper, bool standard = true)
     {
         var edge = EdgeLevel(gray, w, h);
         var minRun = (int)(35 / MmPerPx);
@@ -228,7 +239,7 @@ public static class PageAnalyzer
         double wmm = (r - l + 1) * MmPerPx, hmm = (b - t + 1) * MmPerPx;
         if (wmm < 40 || hmm < 40) return Fallback();
 
-        var name = StandardName(wmm, hmm);
+        var name = StandardName(wmm, hmm, standard ? 6 : 3.5);
         // 定型でなければ、表の枠などを紙のふちと見誤ったかもしれないので少し広めに残す
         var pad = name == null ? (int)(3 / MmPerPx) : 0;
         l = Math.Max(0, l - pad); t = Math.Max(0, t - pad); r = Math.Min(w - 1, r + pad); b = Math.Min(h - 1, b + pad);
@@ -276,12 +287,12 @@ public static class PageAnalyzer
         return best;
     }
 
-    private static string? StandardName(double w, double h) => Paper.All
+    private static string? StandardName(double w, double h, double tolerance = 3.5) => Paper.All
         .Where(p => p.WidthMm > 0 && !p.AutoCrop)
         .Select(p => (p.Name, D: Math.Min(
             Math.Max(Math.Abs(p.WidthMm - w), Math.Abs(p.HeightMm - h)),
             Math.Max(Math.Abs(p.WidthMm - h), Math.Abs(p.HeightMm - w)))))
-        .Where(x => x.D <= 3.5).OrderBy(x => x.D).Select(x => x.Name).FirstOrDefault();
+        .Where(x => x.D <= tolerance).OrderBy(x => x.D).Select(x => x.Name).FirstOrDefault();
 
     // ---- 白紙・カラー ----
 
