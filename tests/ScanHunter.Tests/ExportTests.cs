@@ -70,7 +70,11 @@ public sealed class ExportTests : IDisposable
     [Fact]
     public void 途中で失敗したら何も残さない()
     {
-        var bad = new ExportPage(() => throw new InvalidDataException(), 100, OutputColor.Color);
+        var bad = new ExportPage(() =>
+        {
+            Assert.Empty(Directory.GetFiles(_dir)); // 書きかけを保存先に置かない
+            throw new InvalidDataException();
+        }, 100, OutputColor.Color);
         Assert.Throws<InvalidDataException>(() => PageExporter.Save([Page(), bad], _dir, "a", FileFormat.Pdf));
         Assert.Empty(Directory.GetFiles(_dir));
     }
