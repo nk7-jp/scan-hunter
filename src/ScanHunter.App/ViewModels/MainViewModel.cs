@@ -419,10 +419,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if ((p ?? SelectedPage) is not { } page) return;
         int from = Pages.IndexOf(page), to = from + by;
-        if (from < 0 || to < 0 || to >= Pages.Count) return;
+        if (from < 0 || by == 0 || to < 0 || to >= Pages.Count) return;
         Pages.Move(from, to);
         SelectedPage = page;
         IsSaved = false;
+    }
+
+    /// <summary>ドラッグで並べ替える。</summary>
+    /// <param name="insertAt">今の並びで、このページの前に入れる。最後に置くならページ数</param>
+    public void MoveTo(PageItem page, int insertAt)
+    {
+        var from = Pages.IndexOf(page);
+        if (from < 0) return;
+        Move(page, (insertAt > from ? insertAt - 1 : insertAt) - from);
     }
 
     [RelayCommand]

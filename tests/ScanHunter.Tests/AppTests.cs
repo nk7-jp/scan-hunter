@@ -101,6 +101,34 @@ public sealed class AppTests : IDisposable
         vm.MoveDownCommand.Execute(null);
         Assert.Equal([1, 2, 3, 4], vm.Pages.Select(p => p.Number));
         Assert.True(vm.HasUnsaved);
+
+        // 2ページ目の絵をつかんで、1ページ目の上へ。次に、一番下へ
+        var list = window.FindControl<ListBox>("PageList")!;
+        Point At(int i, double y)
+        {
+            Dispatcher.UIThread.RunJobs();
+            var c = list.ContainerFromIndex(i)!;
+            return c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height * y), window)!.Value;
+        }
+        void Drag(Point from, Point to, bool cancel = false)
+        {
+            window.MouseDown(from, Avalonia.Input.MouseButton.Left);
+            window.MouseMove(from + (to - from) / 2);
+            window.MouseMove(to);
+            if (cancel) window.KeyPressQwerty(Avalonia.Input.PhysicalKey.Escape, Avalonia.Input.RawInputModifiers.None);
+            else Shot(window, "5_drag.png");
+            window.MouseUp(to, Avalonia.Input.MouseButton.Left);
+        }
+        var before = vm.Pages.ToArray();
+        Drag(At(1, 0.4), At(0, 0.1), cancel: true);
+        Assert.Equal(before, vm.Pages);
+        Drag(At(1, 0.4), At(0, 0.1));
+        Assert.Equal([before[1], before[0], before[2], before[3]], vm.Pages);
+        Assert.Same(before[1], vm.SelectedPage);
+        Assert.Equal([1, 2, 3, 4], vm.Pages.Select(p => p.Number));
+        Drag(At(0, 0.4), At(1, 0.9));
+        Assert.Equal(before, vm.Pages);
+        Assert.False(window.FindControl<Border>("DropLine")!.IsVisible);
         await vm.SaveCommand.ExecuteAsync(null);
         Assert.False(vm.HasUnsaved, vm.Message);
         Assert.Equal(Path.Combine(_dir, "out"), opened);

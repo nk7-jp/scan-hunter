@@ -188,7 +188,8 @@
     <Border DockPanel.Dock="Left" Width="196" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" IsVisible="{Binding HasPages}">
       <DockPanel>
         <Button DockPanel.Dock="Bottom" Margin="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Content="全部消して新しく始める" Click="ClearPages" IsEnabled="{Binding !IsScanning}" />
-        <ListBox ItemsSource="{Binding Pages}" SelectedItem="{Binding SelectedPage}" Background="Transparent" KeyDown="PagesKeyDown">
+        <Panel>
+        <ListBox x:Name="PageList" ItemsSource="{Binding Pages}" SelectedItem="{Binding SelectedPage}" Background="Transparent" KeyDown="PagesKeyDown">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:PageItem">
               <StackPanel Spacing="4" Margin="0,6">
@@ -202,6 +203,9 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
+        <!-- ドラッグ中に、入る場所を示す線 -->
+        <Border x:Name="DropLine" Height="4" CornerRadius="2" Margin="8,0" Background="{DynamicResource Accent}" VerticalAlignment="Top" IsHitTestVisible="False" IsVisible="False" />
+        </Panel>
       </DockPanel>
     </Border>
 
