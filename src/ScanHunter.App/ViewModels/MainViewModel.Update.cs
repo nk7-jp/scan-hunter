@@ -13,6 +13,9 @@ public sealed partial class MainViewModel
 
     /// <summary>更新ボタンの文字。新しい版がなければ null</summary>
     [ObservableProperty] public partial string? UpdateLabel { get; private set; }
+    /// <summary>起動時の画面に出す知らせ。ダウンロード中や失敗したときは、その内容</summary>
+    public string UpdateNotice => _update != null && Message.Length > 0 ? Message : "新しい版があります";
+    partial void OnMessageChanged(string value) => OnPropertyChanged(nameof(UpdateNotice));
     [ObservableProperty] public partial string UpdateStatus { get; private set; } = "";
     [ObservableProperty] public partial bool IsUpdating { get; private set; }
 

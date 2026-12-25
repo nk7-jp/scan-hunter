@@ -71,6 +71,7 @@ public sealed class AppTests : IDisposable
         using var vm = new MainViewModel(Store);
         var window = new MainWindow { DataContext = vm, Width = 1280, Height = 860 };
         window.Show();
+        vm.FinishAskingCommand.Execute(null);
         await vm.ConnectOnStartAsync();
         Assert.True(vm.IsConnected, vm.ScannerStatus);
         Shot(window, "1_start.png");
@@ -127,6 +128,29 @@ public sealed class AppTests : IDisposable
         Assert.Equal(("ノート", "B5・両面・色自動・300dpi・PDF"), (again.Presets[^1].Name, again.Presets[^1].Detail));
         again.UsePresetCommand.Execute(again.Presets[^1]);
         Assert.True(again.Presets[^1].IsActive);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task 起動時に設定を1回聞く() => Session.Dispatch(() =>
+    {
+        using (var vm = new MainViewModel(Store))
+        {
+            var window = new MainWindow { DataContext = vm, Width = 980, Height = 600 };
+            window.Show();
+            Assert.True(vm.IsAsking);
+            Shot(window, "0_ask.png");
+            var start = window.FindControl<Button>("StartButton")!;
+            var bottom = start.TranslatePoint(new Point(0, start.Bounds.Height), window)!.Value.Y;
+            Assert.InRange(bottom, 0, 600); // 一番小さい窓でも押せる
+            vm.SelectedPaper = vm.Papers.First(p => p.Label == "B5");
+            window.KeyPressQwerty(Avalonia.Input.PhysicalKey.Enter, Avalonia.Input.RawInputModifiers.None);
+            Assert.False(vm.IsAsking);
+            vm.AskOnStart = false;
+            window.DataContext = null;
+        }
+        using var again = new MainViewModel(Store);
+        Assert.False(again.IsAsking);
+        Assert.StartsWith("B5・", again.Summary);
     }, CancellationToken.None);
 
     [Fact]

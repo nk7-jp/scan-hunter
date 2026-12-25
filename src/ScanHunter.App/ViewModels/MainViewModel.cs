@@ -39,6 +39,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _loading = true; // 読み込みの途中で、初期値を設定ファイルに書かないように
         var s = store.Load();
         Host = s.ScannerHost; SaveFolder = s.SaveFolder; NameTemplate = s.NameTemplate; SkipBlankPages = s.SkipBlankPages;
+        AskOnStart = IsAsking = s.AskOnStart;
         foreach (var p in s.Presets) Presets.Add(new PresetItem(p));
         ShowCorrections(s.Corrections);
         Apply(s.Scan);
@@ -129,6 +130,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial bool SkipBlankPages { get; set; }
     [ObservableProperty] public partial string SaveFolder { get; set; }
     [ObservableProperty] public partial string NameTemplate { get; set; }
+    /// <summary>起動したときに、いつも変わる設定を1回聞く</summary>
+    [ObservableProperty] public partial bool AskOnStart { get; set; }
+    [ObservableProperty] public partial bool IsAsking { get; private set; }
+    [RelayCommand] private void FinishAsking() => IsAsking = false;
+
     [ObservableProperty] public partial string Summary { get; private set; } = "";
 
     public bool SideEnabled => SelectedSource?.Value != PaperSource.Platen;
@@ -236,7 +242,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 Changed();
                 break;
             case nameof(SelectedPaper) or nameof(SelectedColor) or nameof(SelectedResolution) or nameof(SelectedFormat)
-                or nameof(SkipBlankPages) or nameof(SaveFolder) or nameof(NameTemplate):
+                or nameof(SkipBlankPages) or nameof(AskOnStart) or nameof(SaveFolder) or nameof(NameTemplate):
                 Changed();
                 break;
         }
@@ -291,7 +297,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _store.Save(new AppSettings
             {
-                ScannerHost = Host, SaveFolder = SaveFolder, NameTemplate = NameTemplate, SkipBlankPages = SkipBlankPages,
+                ScannerHost = Host, SaveFolder = SaveFolder, NameTemplate = NameTemplate, SkipBlankPages = SkipBlankPages, AskOnStart = AskOnStart,
                 Scan = Scan, Corrections = _common, Presets = Presets.Select(p => p.Preset).ToList(),
             });
         }
