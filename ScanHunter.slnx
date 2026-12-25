@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ScanHunter.App/ScanHunter.App.csproj" />
+    <Project Path="src/ScanHunter.Core/ScanHunter.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ScanHunter.Tests/ScanHunter.Tests.csproj" />
+  </Folder>
+</Solution>

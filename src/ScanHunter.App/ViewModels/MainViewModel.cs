@@ -1,0 +1,522 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using Avalonia.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using ScanHunter.App.Services;
+using ScanHunter.Core.Export;
+using ScanHunter.Core.Imaging;
+using ScanHunter.Core.Scanning;
+using SkiaSharp;
+
+namespace ScanHunter.App.ViewModels;
+
+public sealed record Option<T>(string Label, T Value);
+
+public sealed partial class PresetItem(Preset preset) : ObservableObject
+{
+    public Preset Preset { get; } = preset;
+    public string Name => Preset.Name;
+    public string Detail => Preset.Scan.Describe();
+    [ObservableProperty] public partial bool IsActive { get; set; }
+}
+
+public sealed partial class MainViewModel : ObservableObject, IDisposable
+{
+    private const int PreviewSide = 2400;
+
+    private readonly SettingsStore _store;
+    private readonly Updater? _updater;
+    private readonly string _temp = Directory.CreateTempSubdirectory("ScanHunter-").FullName;
+    private ScannerInfo? _info;
+    private CancellationTokenSource? _scan;
+    private bool _loading;
+
+    public MainViewModel(SettingsStore store, Updater? updater = null)
+    {
+        _store = store;
+        _updater = updater;
+        _loading = true; // 読み込みの途中で、初期値を設定ファイルに書かないように
+        var s = store.Load();
+        Host = s.ScannerHost; SaveFolder = s.SaveFolder; NameTemplate = s.NameTemplate; SkipBlankPages = s.SkipBlankPages;
+        foreach (var p in s.Presets) Presets.Add(new PresetItem(p));
+        ShowCorrections(s.Corrections);
+        Apply(s.Scan);
+        Pages.CollectionChanged += (_, _) => { Renumber(); PagesChanged(); };
+        Changed();
+    }
+
+    // ---- スキャナー ----
+
+    [ObservableProperty] public partial string Host { get; set; }
+    [ObservableProperty] public partial string ScannerStatus { get; set; } = "未接続";
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ScanCommand))] public partial bool IsConnected { get; set; }
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(FindCommand), nameof(ScanCommand))] public partial bool IsConnecting { get; set; }
+    public ObservableCollection<FoundScanner> Found { get; } = [];
+
+    private bool CanConnect => !IsConnecting && !IsScanning;
+
+    public Task ConnectOnStartAsync() => Host.Length > 0 ? ConnectAsync() : FindAsync();
+
+    partial void OnHostChanged(string value) { IsConnected = false; _info = null; }
+
+    [RelayCommand(CanExecute = nameof(CanConnect))]
+    private async Task ConnectAsync()
+    {
+        IsConnecting = true;
+        ScannerStatus = "接続中…";
+        try
+        {
+            var host = Host;
+            var info = await ScannerClient.ForHost(host).GetInfoAsync();
+            if (host != Host) return;
+            _info = info;
+            IsConnected = true;
+            ScannerStatus = info.Name;
+            SetResolutions();
+            SaveSettings();
+        }
+        catch (ScanException e) { ScannerStatus = e.Message; }
+        finally { IsConnecting = false; }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanConnect))]
+    private async Task FindAsync()
+    {
+        IsConnecting = true;
+        ScannerStatus = "LANの中を探しています…";
+        Found.Clear();
+        try
+        {
+            foreach (var f in await ScannerClient.DiscoverAsync(TimeSpan.FromSeconds(4))) Found.Add(f);
+            ScannerStatus = Found.Count == 0 ? "見つかりませんでした。IPアドレスを入れてください。" : $"{Found.Count}台見つかりました";
+        }
+        catch (ScanException e) { ScannerStatus = e.Message; }
+        finally { IsConnecting = false; }
+        if (Found.Count == 1) await UseFoundAsync(Found[0]);
+    }
+
+    [RelayCommand]
+    private async Task UseFoundAsync(FoundScanner f)
+    {
+        Host = f.Port == 80 ? f.Host : $"{f.Host}:{f.Port}";
+        if (f.RootUrl.Trim('/') is var root && root != "eSCL") Host += "/" + root;
+        Found.Clear();
+        await ConnectAsync();
+    }
+
+    public async Task<string?> GetDiagnosticsAsync()
+    {
+        try { return await ScannerClient.ForHost(Host).GetRawCapabilitiesAsync(); }
+        catch (ScanException e) { Message = e.Message; return null; }
+    }
+
+    // ---- 設定 ----
+
+    public IReadOnlyList<Option<string>> Papers { get; } = Paper.All.Select(p => new Option<string>(p.Name, p.Id)).ToList();
+    public IReadOnlyList<Option<PaperSource>> Sources { get; } = [new("自動", PaperSource.Auto), new("ADF", PaperSource.Feeder), new("原稿台", PaperSource.Platen)];
+    public IReadOnlyList<Option<bool>> Sides { get; } = [new("両面", true), new("片面", false)];
+    public IReadOnlyList<Option<ColorChoice>> Colors { get; } = [new("自動", ColorChoice.Auto), new("カラー", ColorChoice.Color), new("グレー", ColorChoice.Gray), new("白黒", ColorChoice.BlackWhite)];
+    public IReadOnlyList<Option<FileFormat>> Formats { get; } = [new("PDF", FileFormat.Pdf), new("JPEG", FileFormat.Jpeg), new("PNG", FileFormat.Png)];
+    public ObservableCollection<Option<int>> Resolutions { get; } = [];
+
+    [ObservableProperty] public partial Option<string>? SelectedPaper { get; set; }
+    [ObservableProperty] public partial Option<PaperSource>? SelectedSource { get; set; }
+    [ObservableProperty] public partial Option<bool>? SelectedSide { get; set; }
+    [ObservableProperty] public partial Option<ColorChoice>? SelectedColor { get; set; }
+    [ObservableProperty] public partial Option<int>? SelectedResolution { get; set; }
+    [ObservableProperty] public partial Option<FileFormat>? SelectedFormat { get; set; }
+    [ObservableProperty] public partial bool SkipBlankPages { get; set; }
+    [ObservableProperty] public partial string SaveFolder { get; set; }
+    [ObservableProperty] public partial string NameTemplate { get; set; }
+    [ObservableProperty] public partial string Summary { get; private set; } = "";
+
+    public bool SideEnabled => SelectedSource?.Value != PaperSource.Platen;
+
+    public ScanSettings Scan => new()
+    {
+        PaperId = SelectedPaper?.Value ?? "auto", Source = SelectedSource?.Value ?? PaperSource.Auto, Duplex = SelectedSide?.Value ?? true,
+        Color = SelectedColor?.Value ?? ColorChoice.Auto, Dpi = SelectedResolution?.Value ?? 300, Format = SelectedFormat?.Value ?? FileFormat.Pdf,
+    };
+
+    private void Apply(ScanSettings s)
+    {
+        _loading = true;
+        SelectedPaper = Papers.First(o => o.Value == s.Paper.Id);
+        SelectedSource = Sources.First(o => o.Value == s.Source);
+        SelectedSide = Sides.First(o => o.Value == s.Duplex);
+        SelectedColor = Colors.First(o => o.Value == s.Color);
+        SelectedFormat = Formats.First(o => o.Value == s.Format);
+        SetResolutions(s.Dpi);
+        _loading = false;
+    }
+
+    private void SetResolutions(int? want = null)
+    {
+        var dpi = want ?? SelectedResolution?.Value ?? 300;
+        // ADF は原稿台より上限が低いので、使う側で選べるものだけを出す
+        var caps = _info?.CapsFor(SelectedSource?.Value ?? PaperSource.Auto, SelectedSide?.Value ?? true)?.Resolutions;
+        var list = caps ?? [75, 100, 150, 200, 300, 600, 1200];
+        if (!Resolutions.Select(r => r.Value).SequenceEqual(list))
+        {
+            Resolutions.Clear();
+            foreach (var r in list) Resolutions.Add(new Option<int>($"{r} dpi", r));
+        }
+        SelectedResolution = Resolutions.FirstOrDefault(r => r.Value == dpi)
+                             ?? Resolutions.LastOrDefault(r => r.Value <= dpi) ?? Resolutions.First();
+    }
+
+    // ---- 補正 ----
+
+    [ObservableProperty] public partial bool Deskew { get; set; }
+    [ObservableProperty] public partial bool Crop { get; set; }
+    [ObservableProperty] public partial double Whiten { get; set; }
+    [ObservableProperty] public partial double BleedThrough { get; set; }
+    [ObservableProperty] public partial double TextDarken { get; set; }
+    [ObservableProperty] public partial double Brightness { get; set; }
+    [ObservableProperty] public partial double Contrast { get; set; }
+    /// <summary>オンの間は、補正の変更を選んでいるページだけにかける</summary>
+    [ObservableProperty] public partial bool OnlyThisPage { get; set; }
+
+    public Corrections Corrections => new()
+    {
+        Deskew = Deskew, Crop = Crop, Whiten = (int)Whiten, BleedThrough = (int)BleedThrough, TextDarken = (int)TextDarken,
+        Brightness = (int)Brightness, Contrast = (int)Contrast,
+    };
+
+    /// <summary>次のスキャンに使う補正。「このページだけ」の変更は入れない。</summary>
+    private Corrections _common = new();
+
+    private void ShowCorrections(Corrections c, bool common = true)
+    {
+        var was = _loading;
+        _loading = true;
+        (Deskew, Crop, Whiten, BleedThrough, TextDarken, Brightness, Contrast) =
+            (c.Deskew, c.Crop, c.Whiten, c.BleedThrough, c.TextDarken, c.Brightness, c.Contrast);
+        if (common) _common = c;
+        _loading = was;
+    }
+
+    [RelayCommand] private void ResetCorrections() => SetCorrections(new Corrections());
+    [RelayCommand] private void ClearCorrections() => SetCorrections(Corrections.None);
+
+    private void SetCorrections(Corrections c)
+    {
+        ShowCorrections(c, common: false);
+        CorrectionsChanged();
+    }
+
+    private void CorrectionsChanged()
+    {
+        var c = Corrections;
+        if (OnlyThisPage) { if (SelectedPage != null) SelectedPage.Corrections = c; }
+        else
+        {
+            _common = c;
+            foreach (var p in Pages) p.Corrections = c;
+        }
+        IsSaved = false;
+        _ = RenderAsync();
+        QueueThumbnails();
+        Changed();
+    }
+
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (_loading) return;
+        switch (e.PropertyName)
+        {
+            case nameof(Deskew) or nameof(Crop) or nameof(Whiten) or nameof(BleedThrough) or nameof(TextDarken) or nameof(Brightness) or nameof(Contrast):
+                CorrectionsChanged();
+                break;
+            case nameof(SelectedSource) or nameof(SelectedSide):
+                OnPropertyChanged(nameof(SideEnabled));
+                SetResolutions();
+                Changed();
+                break;
+            case nameof(SelectedPaper) or nameof(SelectedColor) or nameof(SelectedResolution) or nameof(SelectedFormat)
+                or nameof(SkipBlankPages) or nameof(SaveFolder) or nameof(NameTemplate):
+                Changed();
+                break;
+        }
+    }
+
+    // ---- 設定ボタン ----
+
+    public ObservableCollection<PresetItem> Presets { get; } = [];
+    [ObservableProperty] public partial string NewPresetName { get; set; } = "";
+
+    [RelayCommand]
+    private void UsePreset(PresetItem p)
+    {
+        Apply(p.Preset.Scan);
+        OnPropertyChanged(nameof(SideEnabled));
+        // すでにあるページの見た目は変えない。次のスキャンから使う
+        if (Pages.Count == 0) ShowCorrections(p.Preset.Corrections); else _common = p.Preset.Corrections;
+        Changed();
+    }
+
+    [RelayCommand]
+    private void AddPreset()
+    {
+        var name = NewPresetName.Trim();
+        if (name.Length == 0) name = $"設定{Presets.Count + 1}";
+        Presets.Add(new PresetItem(new Preset(name, Scan, _common)));
+        NewPresetName = "";
+        Changed();
+    }
+
+    [RelayCommand]
+    private void OverwritePreset(PresetItem p)
+    {
+        Presets[Presets.IndexOf(p)] = new PresetItem(new Preset(p.Name, Scan, _common));
+        Changed();
+    }
+
+    [RelayCommand]
+    private void RemovePreset(PresetItem p) { Presets.Remove(p); Changed(); }
+
+    private void Changed()
+    {
+        var scan = Scan;
+        Summary = scan.Describe();
+        foreach (var p in Presets) p.IsActive = p.Preset.Scan == scan && p.Preset.Corrections == _common;
+        SaveSettings();
+    }
+
+    private void SaveSettings()
+    {
+        try
+        {
+            _store.Save(new AppSettings
+            {
+                ScannerHost = Host, SaveFolder = SaveFolder, NameTemplate = NameTemplate, SkipBlankPages = SkipBlankPages,
+                Scan = Scan, Corrections = _common, Presets = Presets.Select(p => p.Preset).ToList(),
+            });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Message = "設定を保存できませんでした: " + e.Message; }
+    }
+
+    // ---- スキャン ----
+
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ScanCommand), nameof(SaveCommand), nameof(ConnectCommand), nameof(FindCommand), nameof(ClearCommand))]
+    public partial bool IsScanning { get; set; }
+    [ObservableProperty] public partial string Message { get; set; } = "";
+    private bool CanScan => IsConnected && !IsScanning && !IsConnecting && !IsSaving;
+
+    [RelayCommand(CanExecute = nameof(CanScan))]
+    private async Task ScanAsync()
+    {
+        var (settings, corrections, skip) = (Scan, _common, SkipBlankPages);
+        IsScanning = true;
+        Message = "スキャンしています…";
+        _scan = new CancellationTokenSource();
+        var ct = _scan.Token;
+        int count = 0, blank = 0;
+        try
+        {
+            await foreach (var raw in ScannerClient.ForHost(Host).ScanAsync(settings, _info!, ct))
+            {
+                var item = await Task.Run(() => PageItem.Create(raw, settings, corrections, skip, _temp), CancellationToken.None);
+                item.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName is nameof(PageItem.Included)) { IsSaved = false; PagesChanged(); }
+                };
+                Pages.Add(item);
+                IsSaved = false;
+                if (count == 0 || SelectedPage == null) SelectedPage = item;
+                count++;
+                if (!item.Included) blank++;
+                Message = $"{count}ページ読み取りました…";
+            }
+            Message = count == 0 ? "ページが届きませんでした。原稿を確認してください。"
+                : $"{count}ページをスキャンしました。" + (blank > 0 ? $"白紙の{blank}ページは保存から外しています。" : "");
+        }
+        catch (OperationCanceledException) { Message = $"中止しました（{count}ページは残っています）。"; }
+        catch (Exception e) when (e is ScanException or InvalidDataException or IOException)
+        {
+            Message = e.Message + (count > 0 ? $"（届いた{count}ページは残っています）" : "");
+        }
+        finally
+        {
+            IsScanning = false;
+            _scan.Dispose(); _scan = null;
+        }
+    }
+
+    [RelayCommand] private void StopScan() => _scan?.Cancel();
+
+    // ---- ページ ----
+
+    public ObservableCollection<PageItem> Pages { get; } = [];
+    [ObservableProperty] public partial PageItem? SelectedPage { get; set; }
+    [ObservableProperty] public partial bool IsSaved { get; set; } = true;
+    public bool HasPages => Pages.Count > 0;
+    public bool HasUnsaved => HasPages && !IsSaved;
+    public string PageSummary => HasPages ? $"{Pages.Count(p => p.Included)} / {Pages.Count}ページを保存" : "";
+
+    private void PagesChanged()
+    {
+        OnPropertyChanged(nameof(HasPages)); OnPropertyChanged(nameof(PageSummary));
+        SaveCommand.NotifyCanExecuteChanged(); ClearCommand.NotifyCanExecuteChanged();
+    }
+
+    private void Renumber() { for (var i = 0; i < Pages.Count; i++) Pages[i].Number = i + 1; }
+
+    partial void OnSelectedPageChanged(PageItem? value)
+    {
+        if (value != null) ShowCorrections(value.Corrections, common: false);
+        _ = RenderAsync();
+    }
+
+    [RelayCommand] private void TurnLeft(PageItem? p) => Turn(p, -1);
+    [RelayCommand] private void TurnRight(PageItem? p) => Turn(p, 1);
+
+    private void Turn(PageItem? p, int by)
+    {
+        if ((p ?? SelectedPage) is not { } page) return;
+        page.Turns += by;
+        IsSaved = false;
+        if (page == SelectedPage) _ = RenderAsync();
+        _ = page.RefreshThumbnailAsync();
+    }
+
+    [RelayCommand] private void MoveUp(PageItem? p) => Move(p, -1);
+    [RelayCommand] private void MoveDown(PageItem? p) => Move(p, 1);
+
+    private void Move(PageItem? p, int by)
+    {
+        if ((p ?? SelectedPage) is not { } page) return;
+        int from = Pages.IndexOf(page), to = from + by;
+        if (from < 0 || to < 0 || to >= Pages.Count) return;
+        Pages.Move(from, to);
+        SelectedPage = page;
+        IsSaved = false;
+    }
+
+    [RelayCommand]
+    private void Delete(PageItem? p)
+    {
+        if ((p ?? SelectedPage) is not { } page) return;
+        var i = Pages.IndexOf(page);
+        Pages.Remove(page);
+        page.Dispose();
+        SelectedPage = Pages.Count == 0 ? null : Pages[Math.Min(i, Pages.Count - 1)];
+        IsSaved = false;
+    }
+
+    private bool CanClear => HasPages && !IsScanning && !IsSaving;
+
+    [RelayCommand(CanExecute = nameof(CanClear))]
+    private void Clear()
+    {
+        SelectedPage = null;
+        foreach (var p in Pages) p.Dispose();
+        Pages.Clear();
+        IsSaved = true;
+        ShowCorrections(_common);
+        Message = "";
+        Changed();
+    }
+
+    // ---- 表示 ----
+
+    [ObservableProperty] public partial Bitmap? Before { get; private set; }
+    [ObservableProperty] public partial Bitmap? After { get; private set; }
+    [ObservableProperty] public partial bool Compare { get; set; } = true;
+
+    private sealed record Preview(PageItem Page, SKBitmap Small, double Dpi)
+    {
+        public static Preview Load(PageItem page)
+        {
+            using var o = page.LoadOriginal();
+            var small = PageRenderer.Shrink(o, PreviewSide);
+            return new Preview(page, small, page.Dpi * (double)small.Width / o.Width);
+        }
+    }
+
+    private Preview? _preview;
+    private bool _rendering, _again;
+
+    /// <summary>プレビューを作り直す。つまみを動かし続けても、最後の状態だけが残る。</summary>
+    private async Task RenderAsync()
+    {
+        if (_rendering) { _again = true; return; }
+        _rendering = true;
+        try
+        {
+            do
+            {
+                _again = false;
+                var page = SelectedPage;
+                if (page == null) { Before = After = null; continue; }
+                var (c, turns, cached) = (page.Corrections, page.Turns, _preview);
+                var (preview, before, after) = await Task.Run(() =>
+                {
+                    var pv = cached is { } x && x.Page == page ? x : Preview.Load(page);
+                    using var b = PageRenderer.RenderOriginal(pv.Small, page.Analysis, c, turns);
+                    using var a = PageRenderer.Render(pv.Small, pv.Dpi, page.Analysis, c, page.Color, turns);
+                    return (pv, b.ToAvalonia(), a.ToAvalonia());
+                });
+                if (cached is { } old && old.Page != page) old.Small.Dispose();
+                _preview = preview;
+                if (SelectedPage != page) { _again = true; continue; }
+                var (oldBefore, oldAfter) = (Before, After);
+                (Before, After) = (before, after);
+                // つまみを動かす間に大きな画像がたまらないよう、描き替えたあとで手放す
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => { oldBefore?.Dispose(); oldAfter?.Dispose(); }, Avalonia.Threading.DispatcherPriority.Background);
+            } while (_again);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException) { Message = "ページを表示できませんでした: " + e.Message; }
+        finally { _rendering = false; }
+    }
+
+    private int _thumbTicket;
+
+    private async void QueueThumbnails()
+    {
+        var ticket = ++_thumbTicket;
+        await Task.Delay(400);
+        foreach (var p in OnlyThisPage && SelectedPage != null ? [SelectedPage] : Pages.ToArray())
+        {
+            if (ticket != _thumbTicket) return;
+            try { await p.RefreshThumbnailAsync(); }
+            catch (IOException) { /* 待っている間に消されたページ */ }
+        }
+    }
+
+    // ---- 保存 ----
+
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(SaveCommand), nameof(ScanCommand), nameof(ClearCommand))] public partial bool IsSaving { get; set; }
+    [ObservableProperty] public partial string? LastSaved { get; private set; }
+    private bool CanSave => !IsSaving && !IsScanning && Pages.Any(p => p.Included);
+
+    [RelayCommand(CanExecute = nameof(CanSave))]
+    private async Task SaveAsync()
+    {
+        var pages = Pages.Where(p => p.Included).Select(p => p.ToExport()).ToList();
+        var (folder, name, format) = (SaveFolder, PageExporter.ExpandName(NameTemplate, DateTime.Now), Scan.Format);
+        IsSaving = true;
+        IsSaved = true; // 保存中に変更があれば false に戻る
+        try
+        {
+            var progress = new Progress<int>(i => { if (IsSaving) Message = $"保存しています… {i} / {pages.Count}"; });
+            var files = await Task.Run(() => PageExporter.Save(pages, folder, name, format, progress));
+            LastSaved = files[0];
+            Message = files.Count == 1 ? $"保存しました: {Path.GetFileName(files[0])}" : $"{files.Count}個のファイルを保存しました。";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or ArgumentException)
+        {
+            IsSaved = false;
+            Message = "保存できませんでした: " + e.Message;
+        }
+        finally { IsSaving = false; }
+    }
+
+    public void Dispose()
+    {
+        _scan?.Cancel();
+        try { Directory.Delete(_temp, true); } catch (IOException) { }
+    }
+}
