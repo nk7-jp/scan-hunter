@@ -18,7 +18,7 @@ jobs:
       - run: dotnet test
       - run: dotnet publish src/ScanHunter.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish
       # 古い版（0.0.1）が、上でできた版に自分で入れ替わることを確かめる
-      - run: dotnet publish src/ScanHunter.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -p:Version=0.0.1 -p:UpdateFeed=http://127.0.0.1:8123/latest.json -o old
+      - run: dotnet publish src/ScanHunter.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -p:Version=0.0.1 -p:UpdateFeed=http://127.0.0.1:8123/ -o old
       - run: python packaging/test-update.py old/ScanHunter.exe publish/ScanHunter.exe
       - uses: actions/upload-artifact@v7
         with: { name: ScanHunter-Windows, path: publish/ScanHunter.exe, if-no-files-found: error }
@@ -33,7 +33,7 @@ jobs:
       # 実行権限を残すため、.app は先に zip にする
       - run: ditto -c -k --keepParent "artifacts/Scan Hunter.app" ScanHunter-Mac.zip
       # 古い版（0.0.1）が、上でできた版に自分で入れ替わることを確かめる
-      - run: packaging/build-mac.sh old -p:Version=0.0.1 -p:UpdateFeed=http://127.0.0.1:8123/latest.json
+      - run: packaging/build-mac.sh old -p:Version=0.0.1 -p:UpdateFeed=http://127.0.0.1:8123/
       - run: python3 packaging/test-update.py "old/Scan Hunter.app" ScanHunter-Mac.zip "artifacts/Scan Hunter.app"
       - uses: actions/upload-artifact@v7
         with: { name: ScanHunter-Mac, path: ScanHunter-Mac.zip, if-no-files-found: error }
@@ -57,7 +57,8 @@ jobs:
           if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' | grep -qxF "$tag"; then
             echo "$tag は公開済み"
           else
-            gh release create "$tag" dist/ScanHunter.exe --target "$GITHUB_SHA" --title "$tag" --generate-notes
+            packaging/write-manifest.sh "${tag#v}" dist/ScanHunter.exe
+            gh release create "$tag" dist/ScanHunter.exe dist/ScanHunter.exe.json --target "$GITHUB_SHA" --title "$tag" --generate-notes
             echo "tag=$tag" >> "$GITHUB_OUTPUT"
           fi
         env:
@@ -69,9 +70,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with: { name: ScanHunter-Mac, path: dist }
-      - run: gh release upload "$TAG" dist/ScanHunter-Mac.zip --repo "$GITHUB_REPOSITORY"
+      # アプリは .json を見て更新を知らせるので、本体のあとに置く
+      - run: |
+          packaging/write-manifest.sh "${TAG#v}" dist/ScanHunter-Mac.zip
+          gh release upload "$TAG" dist/ScanHunter-Mac.zip
+          gh release upload "$TAG" dist/ScanHunter-Mac.zip.json
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-windows.outputs.tag }}

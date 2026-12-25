@@ -13,11 +13,15 @@ public sealed record AppUpdate(Version Version, Uri Url, string Sha256);
 public sealed class UpdateException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>GitHub の Releases から新しい版を取り、いま動いているアプリと入れ替える。</summary>
-/// <param name="feed">最新の Release を返す API</param>
+/// <remarks>
+/// api.github.com は使わない。認証なしだと IP アドレスごとに1時間60回までで、IPv4 をほかの家と共有する回線（v6プラスなど）では
+/// 自分が使っていなくても断られることがある。代わりに、各 Release に置いた「ファイル名.json」を読む。
+/// </remarks>
+/// <param name="releases">Releases のページの URL。最後は / にする</param>
 /// <param name="current">いまの版</param>
 /// <param name="target">入れ替える場所。Windows は exe、Mac は .app。開発中など入れ替えられないときは null</param>
 /// <param name="assetName">この OS 用のファイル名</param>
-public sealed class Updater(Uri feed, Version current, string? target, string assetName)
+public sealed class Updater(Uri releases, Version current, string? target, string assetName)
 {
     private static readonly HttpClient Http = CreateClient();
     private static readonly TimeSpan Stall = TimeSpan.FromSeconds(30);
@@ -62,19 +66,20 @@ public sealed class Updater(Uri feed, Version current, string? target, string as
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            using var res = await Http.GetAsync(feed, cts.Token);
-            if (res.StatusCode == HttpStatusCode.NotFound) return null; // まだ1つも公開していない
+            using var res = await Http.GetAsync(new Uri(releases, $"latest/download/{assetName}.json"), cts.Token);
+            // まだ公開していないか、この OS の分がまだ（Windows 版だけ先に公開されることがある）
+            if (res.StatusCode == HttpStatusCode.NotFound) return null;
             res.EnsureSuccessStatusCode();
             using var json = JsonDocument.Parse(await res.Content.ReadAsStringAsync(cts.Token));
-            var version = Normalize(Version.Parse(json.RootElement.GetProperty("tag_name").GetString()!.TrimStart('v')));
+            var version = Normalize(Version.Parse(json.RootElement.GetProperty("version").GetString()!));
             if (version <= current) return null;
-            // Windows 版だけ先に公開されることがある。この OS の分がまだなければ、次の確認まで待つ
-            var asset = json.RootElement.GetProperty("assets").EnumerateArray().FirstOrDefault(a => a.GetProperty("name").GetString() == assetName);
-            if (asset.ValueKind == JsonValueKind.Undefined) return null;
-            var url = new Uri(asset.GetProperty("browser_download_url").GetString()!);
-            var digest = asset.GetProperty("digest").GetString() ?? "";
-            if (!digest.StartsWith("sha256:") || (url.Scheme != Uri.UriSchemeHttps && !url.IsLoopback)) throw new FormatException();
-            return new AppUpdate(version, url, digest["sha256:".Length..]);
+            var sha256 = json.RootElement.GetProperty("sha256").GetString()!;
+            if (sha256.Length != 64) throw new FormatException();
+            return new AppUpdate(version, new Uri(releases, $"download/v{version}/{assetName}"), sha256);
+        }
+        catch (HttpRequestException e) when (e.StatusCode is { } code)
+        {
+            throw new UpdateException($"更新の確認先が応答しませんでした（HTTP {(int)code}）。しばらくしてからもう一度試してください。", e);
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
         {

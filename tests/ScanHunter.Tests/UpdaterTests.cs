@@ -12,6 +12,7 @@ public sealed class UpdaterTests : IDisposable
     private readonly string _root;
     private readonly byte[] _file = Encoding.UTF8.GetBytes("新しい版");
     private string? _json;
+    private int _status;
     private string Exe => Path.Combine(_dir, "ScanHunter.exe");
 
     public UpdaterTests()
@@ -27,8 +28,13 @@ public sealed class UpdaterTests : IDisposable
             {
                 HttpListenerContext c;
                 try { c = await _http.GetContextAsync(); } catch (Exception) { return; }
-                var body = c.Request.Url!.AbsolutePath == "/ScanHunter.exe" ? _file : _json == null ? null : Encoding.UTF8.GetBytes(_json);
-                if (body == null) c.Response.StatusCode = 404; else c.Response.OutputStream.Write(body);
+                var body = c.Request.Url!.AbsolutePath switch
+                {
+                    "/download/v0.2.0/ScanHunter.exe" => _file,
+                    "/latest/download/ScanHunter.exe.json" when _json != null => Encoding.UTF8.GetBytes(_json),
+                    _ => null,
+                };
+                if (_status != 0) c.Response.StatusCode = _status; else if (body == null) c.Response.StatusCode = 404; else c.Response.OutputStream.Write(body);
                 c.Response.Close();
             }
         });
@@ -37,38 +43,30 @@ public sealed class UpdaterTests : IDisposable
 
     public void Dispose() { _http.Close(); Directory.Delete(_dir, true); }
 
-    private Updater Make(string current = "0.1.9") => new(new Uri(_root + "latest"), Version.Parse(current), Exe, "ScanHunter.exe");
+    private Updater Make(string current = "0.1.9") => new(new Uri(_root), Version.Parse(current), Exe, "ScanHunter.exe");
 
-    private void Publish(string tag, string? sha = null, string? url = null) => _json = $$"""
-        {"tag_name":"{{tag}}","assets":[{"name":"ScanHunter-Mac.zip","digest":null,"browser_download_url":"x"},
-        {"name":"ScanHunter.exe","digest":"sha256:{{sha ?? Convert.ToHexStringLower(SHA256.HashData(_file))}}","browser_download_url":"{{url ?? _root + "ScanHunter.exe"}}"}]}
+    private void Publish(string version, string? sha = null) => _json = $$"""
+        {"version":"{{version}}","sha256":"{{sha ?? Convert.ToHexStringLower(SHA256.HashData(_file))}}"}
         """;
 
     [Theory]
-    [InlineData("v0.1.10", true)] // 文字の順ではなく数で比べる
-    [InlineData("v0.2.0", true)]
-    [InlineData("v0.1.9", false)]
-    [InlineData("v0.1.8", false)]
-    public async Task 新しい版だけを知らせる(string tag, bool found)
+    [InlineData("0.1.10", true)] // 文字の順ではなく数で比べる
+    [InlineData("0.2.0", true)]
+    [InlineData("0.1.9", false)]
+    [InlineData("0.1.8", false)]
+    public async Task 新しい版だけを知らせる(string version, bool found)
     {
-        Publish(tag);
+        Publish(version);
         Assert.Equal(found, await Make().CheckAsync() != null);
     }
 
     [Fact]
-    public async Task まだ何も公開していなければ最新とみなす() => Assert.Null(await Make().CheckAsync());
-
-    [Fact]
-    public async Task このOSの分がまだなければ_公開されるまで待つ()
-    {
-        _json = """{"tag_name":"v0.2.0","assets":[{"name":"ScanHunter-Mac.zip","digest":null,"browser_download_url":"x"}]}""";
-        Assert.Null(await Make().CheckAsync());
-    }
+    public async Task まだ公開されていなければ最新とみなす() => Assert.Null(await Make().CheckAsync());
 
     [Fact]
     public async Task 入れ替えて起動し_前の版を片付ける()
     {
-        Publish("v0.2.0");
+        Publish("0.2.0");
         var u = Make();
         await u.DownloadAsync((await u.CheckAsync())!);
         Assert.Equal("古い版", File.ReadAllText(Exe));
@@ -83,7 +81,7 @@ public sealed class UpdaterTests : IDisposable
     [Fact]
     public async Task 中身が違うファイルは使わない()
     {
-        Publish("v0.2.0", sha: new string('0', 64));
+        Publish("0.2.0", sha: new string('0', 64));
         var u = Make();
         var update = (await u.CheckAsync())!;
         await Assert.ThrowsAsync<UpdateException>(() => u.DownloadAsync(update));
@@ -94,7 +92,7 @@ public sealed class UpdaterTests : IDisposable
     [Fact]
     public async Task 起動できなければ元の版に戻す()
     {
-        Publish("v0.2.0");
+        Publish("0.2.0");
         var u = Make();
         await u.DownloadAsync((await u.CheckAsync())!);
         Assert.Throws<UpdateException>(() => u.Install(_ => throw new System.ComponentModel.Win32Exception("止められた")));
@@ -105,7 +103,7 @@ public sealed class UpdaterTests : IDisposable
     [Theory]
     [InlineData("{}")]
     [InlineData("<html>")]
-    [InlineData("""{"tag_name":"v0.2.0"}""")]
+    [InlineData("""{"version":"0.2.0"}""")]
     public async Task 読めない応答は更新の失敗として扱う(string json)
     {
         _json = json;
@@ -113,10 +111,10 @@ public sealed class UpdaterTests : IDisposable
     }
 
     [Fact]
-    public async Task 暗号化されていない配布元は使わない()
+    public async Task 断られたときは_番号も知らせる()
     {
-        Publish("v0.2.0", url: "http://example.com/ScanHunter.exe");
-        await Assert.ThrowsAsync<UpdateException>(() => Make().CheckAsync());
+        _status = 403;
+        Assert.Contains("403", (await Assert.ThrowsAsync<UpdateException>(() => Make().CheckAsync())).Message);
     }
 
     [Fact]

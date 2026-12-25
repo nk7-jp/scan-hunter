@@ -12,11 +12,12 @@ sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
-        if self.path != "/latest.json":
+        if self.path == f"/download/v9.9.9/{asset.name}":
+            self.path = "/" + asset.name
             return super().do_GET()
-        body = json.dumps({"tag_name": "v9.9.9", "assets": [{
-            "name": asset.name, "digest": "sha256:" + sha(asset),
-            "browser_download_url": f"http://127.0.0.1:8123/{asset.name}"}]}).encode()
+        if self.path != f"/latest/download/{asset.name}.json":
+            return self.send_error(404)
+        body = json.dumps({"version": "9.9.9", "sha256": sha(asset)}).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
