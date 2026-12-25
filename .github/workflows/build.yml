@@ -37,23 +37,41 @@ jobs:
       - run: python3 packaging/test-update.py "old/Scan Hunter.app" ScanHunter-Mac.zip "artifacts/Scan Hunter.app"
       - uses: actions/upload-artifact@v7
         with: { name: ScanHunter-Mac, path: ScanHunter-Mac.zip, if-no-files-found: error }
-  # main に入った版の Release がまだなければ公開する。使っているアプリはこれを見て更新を知らせる
-  release:
+  # main に入った版の Release がまだなければ公開する。使っているアプリはこれを見て更新を知らせる。
+  # Mac の実行環境は順番待ちが長いことがあるので、Windows 版だけ先に公開し、Mac 版はできしだい足す
+  release-windows:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [windows, mac]
+    needs: windows
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: { path: dist, merge-multiple: true }
-      - run: |
+        with: { name: ScanHunter-Windows, path: dist }
+      - id: publish
+        run: |
           tag="v$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' src/ScanHunter.App/ScanHunter.App.csproj)"
           if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' | grep -qxF "$tag"; then
             echo "$tag は公開済み"
           else
-            gh release create "$tag" dist/ScanHunter.exe dist/ScanHunter-Mac.zip --target "$GITHUB_SHA" --title "$tag" --generate-notes
+            gh release create "$tag" dist/ScanHunter.exe --target "$GITHUB_SHA" --title "$tag" --generate-notes
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
           fi
         env:
           GH_TOKEN: ${{ github.token }}
+  release-mac:
+    if: needs.release-windows.outputs.tag != ''
+    needs: [mac, release-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: ScanHunter-Mac, path: dist }
+      - run: gh release upload "$TAG" dist/ScanHunter-Mac.zip --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-windows.outputs.tag }}
