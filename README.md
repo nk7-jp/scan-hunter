@@ -43,7 +43,7 @@ dotnet test                               # テスト（実機は不要。疑似
 packaging/build-mac.sh                    # Mac 版の .app を artifacts/ に作る
 ```
 
-新しい版を出すには、`ScanHunter.App.csproj` の `Version` を上げ、同じ番号のタグ（例: `v0.1.3`）を付けて push する。GitHub Actions がビルドして Releases に置く。アプリは起動時と6時間ごとに最新の Release を確かめ、SHA-256 が合ったときだけ入れ替える。画面を出さずに更新するには `ScanHunter --update`。
+新しい版を出すには、`ScanHunter.App.csproj` の `Version` を上げて main にマージする。GitHub Actions がビルドして Releases に置く（同じ版がすでにあれば何もしない）。アプリは起動時と6時間ごとに最新の Release を確かめ、SHA-256 が合ったときだけ入れ替える。画面を出さずに更新するには `ScanHunter --update`。
 
 | 場所 | 内容 |
 | --- | --- |

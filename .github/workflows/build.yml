@@ -2,7 +2,6 @@ name: ビルド
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
 permissions:
   contents: read
@@ -38,20 +37,23 @@ jobs:
       - run: python3 packaging/test-update.py "old/Scan Hunter.app" ScanHunter-Mac.zip "artifacts/Scan Hunter.app"
       - uses: actions/upload-artifact@v4
         with: { name: ScanHunter-Mac, path: ScanHunter-Mac.zip, if-no-files-found: error }
+  # main に入った版の Release がまだなければ公開する。使っているアプリはこれを見て更新を知らせる
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [windows, mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      # タグとアプリの版が違うと、更新の案内が出続ける
-      - run: grep -q "<Version>${GITHUB_REF_NAME#v}</Version>" src/ScanHunter.App/ScanHunter.App.csproj
       - uses: actions/download-artifact@v4
-        with: { merge-multiple: true }
-      - run: gh release create "$TAG" ScanHunter.exe ScanHunter-Mac.zip --repo "$REPO" --title "$TAG" --generate-notes
+        with: { path: dist, merge-multiple: true }
+      - run: |
+          tag="v$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' src/ScanHunter.App/ScanHunter.App.csproj)"
+          if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' | grep -qxF "$tag"; then
+            echo "$tag は公開済み"
+          else
+            gh release create "$tag" dist/ScanHunter.exe dist/ScanHunter-Mac.zip --target "$GITHUB_SHA" --title "$tag" --generate-notes
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          REPO: ${{ github.repository }}
