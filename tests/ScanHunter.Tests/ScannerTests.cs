@@ -113,6 +113,6 @@ public class ScannerTests
     }
 
     [Fact]
-    public void 設定の中身を文字にする() => Assert.Equal("A4・両面・カラー・300dpi・PDF",
+    public void 設定の中身を文字にする() => Assert.Equal("A4・両面・カラー・600dpi・PDF",
         new ScanSettings { PaperId = "a4", Color = ColorChoice.Color }.Describe());
 }

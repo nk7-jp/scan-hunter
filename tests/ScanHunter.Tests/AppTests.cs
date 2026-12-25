@@ -77,7 +77,11 @@ public sealed class AppTests : IDisposable
         Assert.True(vm.IsConnected, vm.ScannerStatus);
         Shot(window, "1_start.png");
 
+        Assert.Equal((1, true, false), (vm.Step, vm.ScanIsNext, vm.SaveIsNext));
         await vm.ScanCommand.ExecuteAsync(null);
+        Assert.Equal((3, false, true), (vm.Step, vm.ScanIsNext, vm.SaveIsNext));
+        Assert.Equal([false, false, true, false], vm.Steps.Select(s => s.IsOpen));
+        await FitsMacScreen(window);
         Assert.Equal(4, vm.Pages.Count);
         Assert.All(vm.ScanSteps, s => Assert.Equal("✓", s.Mark));
         Assert.EndsWith("に接続しました", vm.ScanSteps[0].Text);
@@ -156,12 +160,32 @@ public sealed class AppTests : IDisposable
         Assert.Equal(before, vm.Pages);
         Assert.False(window.FindControl<Border>("DropLine")!.IsVisible);
         await vm.SaveCommand.ExecuteAsync(null);
+        Assert.Equal((1, true, false), (vm.Step, vm.ScanIsNext, vm.SaveIsNext));
+        Shot(window, "9_saved.png");
+
+        // 保存したあとのスキャンは、続きか別の書類かを聞く
+        await vm.ScanCommand.ExecuteAsync(null);
+        Assert.True(vm.IsAskingNext);
+        Assert.Equal(4, vm.Pages.Count);
+        Shot(window, "10_next.png");
+        vm.CancelNextCommand.Execute(null);
+        Assert.Equal((false, 4), (vm.IsBlocked, vm.Pages.Count));
         Assert.False(vm.HasUnsaved, vm.Message);
         Assert.Equal(Path.Combine(_dir, "out"), opened);
         var pdf = Assert.Single(Directory.GetFiles(Path.Combine(_dir, "out")));
         Assert.Equal("見積.pdf", Path.GetFileName(pdf));
         Assert.Contains("/Count 3", System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(pdf)));
         if (Environment.GetEnvironmentVariable("SCANHUNTER_SHOTS") is { } d) File.Copy(pdf, Path.Combine(d, "out.pdf"), true);
+
+        await vm.ScanCommand.ExecuteAsync(null);
+        await vm.ScanMoreCommand.ExecuteAsync(null); // ADF は空になったので、原稿台の1枚が届く
+        Assert.Equal((5, 3, false), (vm.Pages.Count, vm.Step, vm.IsBlocked));
+        await vm.ScanCommand.ExecuteAsync(null); // 保存していないページがあるうちは、聞かずに足す
+        Assert.Equal((6, false), (vm.Pages.Count, vm.IsAskingNext));
+        await vm.SaveCommand.ExecuteAsync(null);
+        await vm.ScanCommand.ExecuteAsync(null);
+        await vm.ScanAsNewCommand.ExecuteAsync(null);
+        Assert.Equal((1, 3, false), (vm.Pages.Count, vm.Step, vm.IsBlocked));
         window.DataContext = null;
         return true; // 値を返す形でないと、最後まで待ってもらえない
     }, CancellationToken.None);
@@ -171,7 +195,7 @@ public sealed class AppTests : IDisposable
     {
         using (var vm = new MainViewModel(Store))
         {
-            Assert.Equal("サイズ自動・両面・色自動・300dpi・PDF", vm.Presets[0].Detail);
+            Assert.Equal("サイズ自動・両面・色自動・600dpi・PDF", vm.Presets[0].Detail);
             Assert.True(vm.Presets[0].IsActive);
             vm.SelectedPaper = vm.Papers.First(p => p.Label == "B5");
             Assert.False(vm.Presets[0].IsActive);
@@ -180,8 +204,8 @@ public sealed class AppTests : IDisposable
             vm.UsePresetCommand.Execute(vm.Presets[0]);
         }
         using var again = new MainViewModel(Store);
-        Assert.Equal("サイズ自動・両面・色自動・300dpi・PDF", again.Summary);
-        Assert.Equal(("ノート", "B5・両面・色自動・300dpi・PDF"), (again.Presets[^1].Name, again.Presets[^1].Detail));
+        Assert.Equal("サイズ自動・両面・色自動・600dpi・PDF", again.Summary);
+        Assert.Equal(("ノート", "B5・両面・色自動・600dpi・PDF"), (again.Presets[^1].Name, again.Presets[^1].Detail));
         again.UsePresetCommand.Execute(again.Presets[^1]);
         Assert.True(again.Presets[^1].IsActive);
     }, CancellationToken.None);
@@ -219,6 +243,22 @@ public sealed class AppTests : IDisposable
     [InlineData(200, 200, false)] // 外した画面
     public void 見えない場所には開かない(int x, int y, bool visible) =>
         Assert.Equal(visible, MainWindow.TitleVisible(new WindowPlace(x, y, 1000, 800, false), new PixelRect(-5760, 1502, 5760, 3240)));
+
+    [Fact]
+    public void 前の版の設定は一度だけ600dpiにする()
+    {
+        File.WriteAllText(Path.Combine(_dir, "settings.json"), """
+            { "ScannerHost": "10.0.0.9", "Scan": { "Dpi": 300 }, "Presets": [
+              { "Name": "控え", "Scan": { "Dpi": 200, "Duplex": false }, "Corrections": {} }, { "Name": "細かく", "Scan": { "Dpi": 1200 }, "Corrections": {} } ] }
+            """);
+        var s = Store.Load();
+        Assert.Equal(("10.0.0.9", 600), (s.ScannerHost, s.Scan.Dpi));
+        Assert.Equal([600, 1200], s.Presets.Select(p => p.Scan.Dpi));
+        Assert.False(s.Presets[0].Scan.Duplex);
+        Store.Save(s with { Scan = s.Scan with { Dpi = 300 } }); // あとで本人が選んだ値は変えない
+        Assert.Equal(300, Store.Load().Scan.Dpi);
+        Assert.All(new AppSettings().Presets, p => Assert.Equal(600, p.Scan.Dpi));
+    }
 
     [Fact]
     public Task 起動時に設定を1回聞く() => Session.Dispatch(() =>
@@ -299,6 +339,20 @@ public sealed class AppTests : IDisposable
         Assert.False(FolderOpener.SameFolder("", _dir));
         // 実際のエクスプローラーにも問い合わせてみる（Windows だけ）
         if (OperatingSystem.IsWindows()) Assert.False(FolderOpener.IsOpenInExplorer(_dir));
+    }
+
+    /// <summary>横長の画面（MacBook Air の大きさ）でも、補正の段と保存のボタンが一度に見える</summary>
+    private static async Task FitsMacScreen(MainWindow w)
+    {
+        var (width, height) = (w.Width, w.Height);
+        (w.Width, w.Height) = (1440, 800);
+        await Task.Delay(1600); // ボタンの明滅が終わるまで
+        Shot(w, "8_mac.png");
+        double Bottom(string name) { var c = w.FindControl<Control>(name)!; return c.TranslatePoint(new Point(0, c.Bounds.Height), w)!.Value.Y; }
+        Assert.InRange(Bottom("Step3"), 0, Bottom("ScanButton") - 40);
+        Assert.InRange(Bottom("SaveButton"), 0, 800);
+        (w.Width, w.Height) = (width, height);
+        Dispatcher.UIThread.RunJobs();
     }
 
     private static void Shot(MainWindow w, string name)

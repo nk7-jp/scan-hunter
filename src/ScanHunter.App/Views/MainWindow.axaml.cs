@@ -27,6 +27,30 @@ public partial class MainWindow : Window
         _ = new PageDragger(PageList, DropLine, (page, at) => Vm?.MoveTo(page, at));
     }
 
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (_followed != null) _followed.PropertyChanged -= FollowStep;
+        _followed = Vm;
+        if (_followed != null) _followed.PropertyChanged += FollowStep;
+    }
+
+    private MainViewModel? _followed;
+
+    /// <summary>手順が進んだら、その段が見えるところまで動かす。</summary>
+    private void FollowStep(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(MainViewModel.Step) || _followed is not { } vm) return;
+        // 段の開け閉めが配置に反映されてから
+        Dispatcher.UIThread.Post(() =>
+        {
+            var card = new Control[] { Step1, Step2, Step3, Step4 }[vm.Step - 1];
+            if (card.TranslatePoint(default, StepScroll) is not { } at) return;
+            // 段の頭を上にそろえる。全部収まるときは動かない
+            StepScroll.Offset = StepScroll.Offset.WithY(Math.Clamp(StepScroll.Offset.Y + at.Y - 10, 0, StepScroll.ScrollBarMaximum.Y));
+        }, DispatcherPriority.Background);
+    }
+
     private PixelPoint _normalAt;
     private Size _normalSize;
 

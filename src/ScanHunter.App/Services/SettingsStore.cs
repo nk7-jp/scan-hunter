@@ -14,6 +14,8 @@ public sealed record WindowPlace(int X, int Y, double Width, double Height, bool
 
 public sealed record AppSettings
 {
+    /// <summary>設定の書き方の版。0.1.5 までは書いていないので 0 になる</summary>
+    public int Version { get; init; }
     public string ScannerHost { get; init; } = "";
     public string SaveFolder { get; init; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "スキャン");
@@ -31,7 +33,7 @@ public sealed record AppSettings
         new("書類 両面", new ScanSettings(), new Corrections()),
         new("書類 片面", new ScanSettings { Duplex = false }, new Corrections()),
         new("レシート", new ScanSettings { PaperId = "receipt", Source = PaperSource.Platen, Duplex = false }, new Corrections()),
-        new("写真", new ScanSettings { Source = PaperSource.Platen, Duplex = false, Color = ColorChoice.Color, Dpi = 600, Format = FileFormat.Jpeg },
+        new("写真", new ScanSettings { Source = PaperSource.Platen, Duplex = false, Color = ColorChoice.Color, Format = FileFormat.Jpeg },
             Corrections.None with { Crop = true }),
     ];
 }
@@ -48,7 +50,7 @@ public sealed class SettingsStore(string path)
 
     public AppSettings Load()
     {
-        try { return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Json) ?? new AppSettings(); }
+        try { return Upgrade(JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Json) ?? new AppSettings()); }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return new AppSettings(); }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -58,11 +60,21 @@ public sealed class SettingsStore(string path)
         }
     }
 
+    private const int Current = 1;
+
+    /// <summary>標準の解像度を 600dpi に上げたので、前の版の設定と設定ボタンも一度だけ合わせる。</summary>
+    private static AppSettings Upgrade(AppSettings s)
+    {
+        if (s.Version >= 1) return s;
+        static ScanSettings Raise(ScanSettings scan) => scan with { Dpi = Math.Max(scan.Dpi, ScanSettings.DefaultDpi) };
+        return s with { Scan = Raise(s.Scan), Presets = s.Presets.Select(p => p with { Scan = Raise(p.Scan) }).ToList() };
+    }
+
     public void Save(AppSettings s)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(s, Json));
+        File.WriteAllText(tmp, JsonSerializer.Serialize(s with { Version = Current }, Json));
         File.Move(tmp, path, true);
     }
 }

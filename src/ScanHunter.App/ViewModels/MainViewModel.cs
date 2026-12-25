@@ -76,6 +76,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Apply(s.Scan);
         Pages.CollectionChanged += (_, _) => { Renumber(); PagesChanged(); };
         Changed();
+        GoTo(1);
         _ = RenderAsync(); // 仕上がりの見本
     }
 
@@ -169,7 +170,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial string NameTemplate { get; set; }
     /// <summary>起動したときに、いつも変わる設定を1回聞く</summary>
     [ObservableProperty] public partial bool AskOnStart { get; set; }
-    [ObservableProperty] public partial bool IsAsking { get; private set; }
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsBlocked))] public partial bool IsAsking { get; private set; }
+    /// <summary>質問に答えるまで、うしろの画面を触れないようにする</summary>
+    public bool IsBlocked => IsAsking || IsAskingNext;
     [RelayCommand] private void FinishAsking() => IsAsking = false;
 
     [ObservableProperty] public partial string Summary { get; private set; } = "";
@@ -179,7 +182,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ScanSettings Scan => new()
     {
         PaperId = SelectedPaper?.Value ?? "auto", StandardSizes = StandardSizes, Source = SelectedSource?.Value ?? PaperSource.Auto, Duplex = SelectedSide?.Value ?? true,
-        Color = SelectedColor?.Value ?? ColorChoice.Auto, Dpi = SelectedResolution?.Value ?? 300, Format = SelectedFormat?.Value ?? FileFormat.Pdf,
+        Color = SelectedColor?.Value ?? ColorChoice.Auto, Dpi = SelectedResolution?.Value ?? ScanSettings.DefaultDpi, Format = SelectedFormat?.Value ?? FileFormat.Pdf,
     };
 
     private void Apply(ScanSettings s)
@@ -197,7 +200,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void SetResolutions(int? want = null)
     {
-        var dpi = want ?? SelectedResolution?.Value ?? 300;
+        var dpi = want ?? SelectedResolution?.Value ?? ScanSettings.DefaultDpi;
         // ADF は原稿台より上限が低いので、使う側で選べるものだけを出す
         var caps = _info?.CapsFor(SelectedSource?.Value ?? PaperSource.Auto, SelectedSide?.Value ?? true)?.Resolutions;
         var list = caps ?? [75, 100, 150, 200, 300, 600, 1200];
@@ -260,6 +263,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         foreach (var p in Pages) p.IsPlain = !value;
         OnPropertyChanged(nameof(Comparing)); OnPropertyChanged(nameof(LookHint));
+        UpdateSteps();
         if (HasPages) IsSaved = false;
         _ = RenderAsync();
         QueueThumbnails(all: true);
@@ -358,6 +362,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var scan = Scan;
         Summary = scan.Describe();
         foreach (var p in Presets) p.IsActive = p.Preset.Scan == scan && p.Preset.Corrections == _common;
+        UpdateSteps();
         SaveSettings();
     }
 
@@ -388,13 +393,32 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanScan))]
     private async Task ScanAsync()
     {
+        // 保存し終えたページが残っているときは、続きなのか別の書類なのかを聞く
+        if (HasPages && IsSaved) { IsAskingNext = true; return; }
+        await RunScanAsync();
+    }
+
+    /// <summary>次のスキャンを、新しい書類にするか今のページに足すかを聞いている</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsBlocked))] public partial bool IsAskingNext { get; private set; }
+    public string NextQuestion => $"保存した{Pages.Count}ページが残っています。次のスキャンはどうしますか？";
+
+    partial void OnIsAskingNextChanged(bool value) => OnPropertyChanged(nameof(NextQuestion));
+
+    [RelayCommand] private Task ScanAsNewAsync() { IsAskingNext = false; Clear(); return RunScanAsync(); }
+    [RelayCommand] private Task ScanMoreAsync() { IsAskingNext = false; return RunScanAsync(); }
+    [RelayCommand] private void CancelNext() => IsAskingNext = false;
+
+    private async Task RunScanAsync()
+    {
         var (settings, corrections, skip) = (Scan, _common, SkipBlankPages);
         IsScanning = true;
+        GoTo(2);
         ScanSteps.Clear();
         Message = "スキャンしています…";
         _scan = new CancellationTokenSource();
         var ct = _scan.Token;
         int count = 0, blank = 0;
+        var done = false;
         string? front = null;
         try
         {
@@ -415,6 +439,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 if (!item.Included) blank++;
             }
             FinishStep("✓", keep: false);
+            done = count > 0;
             Message = count == 0 ? "ページが届きませんでした。原稿を確認してください。"
                 : $"{count}ページをスキャンしました。" + (blank > 0 ? $"白紙の{blank}ページは保存から外しています。" : "");
             ScanSteps.Add(new ScanStep(Message) { Mark = count == 0 ? "✕" : "✓" });
@@ -430,6 +455,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             IsScanning = false;
             _scan.Dispose(); _scan = null;
+            GoTo(done ? 3 : 2); // うまくいかなかったときは、理由の見える段に残る
         }
     }
 
@@ -468,9 +494,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(HasPages)); OnPropertyChanged(nameof(PageSummary)); OnPropertyChanged(nameof(HasUnsaved));
         SaveCommand.NotifyCanExecuteChanged(); ClearCommand.NotifyCanExecuteChanged();
+        FollowPages();
     }
 
-    partial void OnIsSavedChanged(bool value) => OnPropertyChanged(nameof(HasUnsaved));
+    partial void OnIsSavedChanged(bool value) { OnPropertyChanged(nameof(HasUnsaved)); FollowPages(); }
 
     private void Renumber() { for (var i = 0; i < Pages.Count; i++) Pages[i].Number = i + 1; }
 
@@ -643,11 +670,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var pages = Pages.Where(p => p.Included).Select(p => p.ToExport()).ToList();
         var (folder, name, format) = (SaveFolder, PageExporter.ExpandName(NameTemplate, DateTime.Now), Scan.Format);
         IsSaving = true;
+        var ok = false;
         IsSaved = true; // 保存中に変更があれば false に戻る
         try
         {
             var progress = new Progress<int>(i => { if (IsSaving) Message = $"保存しています… {i} / {pages.Count}"; });
             var files = await Task.Run(() => PageExporter.Save(pages, folder, name, format, progress));
+            ok = true;
             LastSaved = files[0];
             Message = files.Count == 1 ? $"保存しました: {Path.GetFileName(files[0])}" : $"{files.Count}個のファイルを保存しました。";
             if (OpenFolderAfterSave) ShowFolder(Path.GetDirectoryName(files[0])!);
@@ -658,6 +687,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Message = "保存できませんでした: " + e.Message;
         }
         finally { IsSaving = false; }
+        GoTo(!ok ? 4 : IsSaved ? 1 : 3); // 保存中に直したページがあれば、もう一度確かめてもらう
     }
 
     private void ShowFolder(string folder)
