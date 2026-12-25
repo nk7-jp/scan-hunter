@@ -234,6 +234,7 @@
                   </ToggleButton>
                 </DockPanel>
                 <StackPanel Spacing="6" IsVisible="{Binding Steps[3].IsOpen}">
+              <TextBlock Text="{Binding SaveError}" IsVisible="{Binding SaveError, Converter={x:Static ObjectConverters.IsNotNull}}" TextWrapping="Wrap" Foreground="{DynamicResource Danger}" />
               <ListBox Classes="seg opt" ItemsSource="{Binding Formats}" SelectedItem="{Binding SelectedFormat}" ItemTemplate="{StaticResource OptionTemplate}" />
               <CheckBox Content="白紙のページは保存から外す" IsChecked="{Binding SkipBlankPages}" />
               <TextBlock Classes="sub" Text="名前（{日付} と {時刻} は自動で入ります）" />

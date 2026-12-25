@@ -144,8 +144,8 @@ public partial class MainWindow : Window
         if (Vm is not { } vm || !await vm.DownloadUpdateAsync()) return;
         if (vm.IsScanning || vm.IsSaving) { vm.Message = "スキャンや保存が終わってから、もう一度「更新」を押してください。"; return; }
         if (vm.HasUnsaved && !await ConfirmAsync("まだ保存していないページがあります。保存せずに更新しますか？", "保存せずに更新")) return;
-        SavePlace(); // 新しい版は、こちらが閉じる前に設定を読む
-        if (!await vm.InstallUpdateAsync()) return;
+        SavePlace();
+        if (!vm.InstallUpdate()) return;
         _closeConfirmed = true;
         Close();
     }

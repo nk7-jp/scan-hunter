@@ -51,6 +51,22 @@ public sealed class ExportTests : IDisposable
         Assert.Equal(2, Directory.GetFiles(_dir).Length);
     }
 
+    [Theory]
+    [InlineData(FileFormat.Pdf)]
+    [InlineData(FileFormat.Jpeg)]
+    public void 書き込めないフォルダーなら例外にする(FileFormat format)
+    {
+        if (OperatingSystem.IsWindows()) return; // フォルダーを読み取り専用にする方法が違う
+        var folder = OperatingSystem.IsLinux() ? "/proc/self" : _dir; // root で動かしても書けない場所
+        if (!OperatingSystem.IsLinux()) File.SetUnixFileMode(_dir, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var e = Record.Exception(() => PageExporter.Save([Page()], folder, "a", format));
+            Assert.True(e is IOException or UnauthorizedAccessException, $"{e}");
+        }
+        finally { if (!OperatingSystem.IsLinux()) File.SetUnixFileMode(_dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
+    }
+
     [Fact]
     public void 途中で失敗したら何も残さない()
     {

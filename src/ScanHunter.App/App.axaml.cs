@@ -20,6 +20,7 @@ public class App : Application
             window.Restore(vm.Window);
             desktop.MainWindow = window;
             desktop.Exit += (_, _) => vm.Dispose();
+            if (desktop.Args is ["--update-failed", var reason]) vm.Message = "新しい版に入れ替えられなかったため、前の版に戻しました: " + reason;
             _ = vm.ConnectOnStartAsync();
             _ = vm.WatchUpdatesAsync();
         }

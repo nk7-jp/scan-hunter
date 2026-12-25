@@ -30,7 +30,8 @@ public static class PageExporter
         var tmp = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
         try
         {
-            using (var stream = new SKFileWStream(tmp))
+            // SKFileWStream は、ファイルを作れなくても例外を出さず、書くときにアプリごと落ちる
+            using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write))
             using (var doc = SKDocument.CreatePdf(stream, new SKDocumentPdfMetadata { Creator = "Scan Hunter", Creation = DateTime.Now, RasterDpi = 300, EncodingQuality = 101 }))
             {
                 for (var i = 0; i < pages.Count; i++)

@@ -17,8 +17,9 @@ jobs:
         with: { dotnet-version: 10.0.x }
       - run: dotnet test
       - run: dotnet publish src/ScanHunter.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish
-      # 古い版（0.0.1）が、上でできた版に自分で入れ替わることを確かめる
-      - run: dotnet publish src/ScanHunter.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -p:Version=0.0.1 -p:UpdateFeed=http://127.0.0.1:8123/ -o old
+      # 古い版（0.0.1）が、上でできた版に自分で入れ替わることを確かめる。
+      # 1つにまとめた exe の中の並びが同じだと見つからない失敗があるので、デバッグ情報を入れて中身をずらす
+      - run: dotnet publish src/ScanHunter.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=embedded -p:Version=0.0.1 -p:UpdateFeed=http://127.0.0.1:8123/ -o old
       - run: python packaging/test-update.py old/ScanHunter.exe publish/ScanHunter.exe
       - uses: actions/upload-artifact@v7
         with: { name: ScanHunter-Windows, path: publish/ScanHunter.exe, if-no-files-found: error }
