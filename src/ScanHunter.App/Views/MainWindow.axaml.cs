@@ -79,7 +79,7 @@ public partial class MainWindow : Window
         if (Vm is not { } vm || !await vm.DownloadUpdateAsync()) return;
         if (vm.IsScanning || vm.IsSaving) { vm.Message = "スキャンや保存が終わってから、もう一度「更新」を押してください。"; return; }
         if (vm.HasUnsaved && !await ConfirmAsync("まだ保存していないページがあります。保存せずに更新しますか？", "保存せずに更新")) return;
-        if (!vm.InstallUpdate()) return;
+        if (!await vm.InstallUpdateAsync()) return;
         _closeConfirmed = true;
         Close();
     }
