@@ -24,11 +24,14 @@ public sealed partial class MainViewModel
     public bool ScanIsNext => !IsScanning && Step <= 2;
     public bool SaveIsNext => HasUnsaved && !IsScanning && !IsSaving;
 
+    // 仕上がりを見ることと、形式を選んで保存することは、行き来しながら一緒にする
+    private bool IsCurrent(int i) => i == Step - 1 || Step == 3 && i == 3;
+
     /// <summary>この段へ進む。ほかの段はたたむ。</summary>
     private void GoTo(int step)
     {
         Step = step;
-        for (var i = 0; i < Steps.Count; i++) Steps[i].IsOpen = i == step - 1;
+        for (var i = 0; i < Steps.Count; i++) Steps[i].IsOpen = IsCurrent(i) || step == 4 && i == 0; // 保存に失敗したら、保存先も直せるようにする
         UpdateSteps();
     }
 
@@ -39,8 +42,8 @@ public sealed partial class MainViewModel
         [
             saved ? "保存しました。次の原稿を置いてスキャン" : "原稿を置いて、スキャンを押す",
             IsScanning ? "読み取っています" : "下の知らせを確かめて、もう一度スキャン",
-            "仕上がりを見て、よければ保存",
-            "保存先を確かめて、もう一度保存",
+            "仕上がりを見て選ぶ",
+            Step == 4 ? "設定の保存先を確かめて、もう一度保存" : "形式を選んで、保存を押す",
         ];
         string[] rest =
         [
@@ -53,7 +56,7 @@ public sealed partial class MainViewModel
         for (var i = 0; i < Steps.Count; i++)
         {
             var s = Steps[i];
-            s.IsNow = i == Step - 1;
+            s.IsNow = IsCurrent(i);
             s.IsDone = done[i] && !s.IsNow;
             s.Note = s.IsNow ? now[i] : rest[i];
         }

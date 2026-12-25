@@ -25,6 +25,12 @@ public partial class MainWindow : Window
         PositionChanged += (_, _) => Dispatcher.UIThread.Post(NotePlace, DispatcherPriority.Background);
         SizeChanged += (_, _) => Dispatcher.UIThread.Post(NotePlace, DispatcherPriority.Background);
         _ = new PageDragger(PageList, DropLine, (page, at) => Vm?.MoveTo(page, at));
+        foreach (var (button, side) in new[] { (HoldBefore, CompareView.Side.Before), (HoldAfter, CompareView.Side.After) })
+            button.PropertyChanged += (_, e) =>
+            {
+                // IsPressed は、ボタンの外で離したときや、押したまま別のウィンドウへ移ったときも戻る
+                if (e.Property == Button.IsPressedProperty) Viewer.Only = button.IsPressed ? side : null;
+            };
     }
 
     protected override void OnDataContextChanged(EventArgs e)

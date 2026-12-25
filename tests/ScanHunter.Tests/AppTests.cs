@@ -80,7 +80,8 @@ public sealed class AppTests : IDisposable
         Assert.Equal((1, true, false), (vm.Step, vm.ScanIsNext, vm.SaveIsNext));
         await vm.ScanCommand.ExecuteAsync(null);
         Assert.Equal((3, false, true), (vm.Step, vm.ScanIsNext, vm.SaveIsNext));
-        Assert.Equal([false, false, true, false], vm.Steps.Select(s => s.IsOpen));
+        Assert.Equal([false, false, true, true], vm.Steps.Select(s => s.IsOpen));
+        Assert.Equal([false, false, true, true], vm.Steps.Select(s => s.IsNow));
         await FitsMacScreen(window);
         Assert.Equal(4, vm.Pages.Count);
         Assert.All(vm.ScanSteps, s => Assert.Equal("✓", s.Mark));
@@ -95,6 +96,20 @@ public sealed class AppTests : IDisposable
         Shot(window, "2_scanned.png");
         window.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
         Shot(window, "3_dark.png");
+
+        // 押している間だけ、全体が片方になる。ボタンの外で離しても戻る
+        var viewer = window.FindControl<CompareView>("Viewer")!;
+        foreach (var (name, side) in new[] { ("HoldBefore", CompareView.Side.Before), ("HoldAfter", CompareView.Side.After) })
+        {
+            var b = window.FindControl<Button>(name)!;
+            var at = b.TranslatePoint(new Point(b.Bounds.Width / 2, b.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(at, Avalonia.Input.MouseButton.Left);
+            Assert.Equal(side, viewer.Only);
+            Shot(window, $"11_{name}.png");
+            window.MouseMove(at + new Vector(0, 300));
+            window.MouseUp(at + new Vector(0, 300), Avalonia.Input.MouseButton.Left);
+            Assert.Null(viewer.Only);
+        }
 
         // 仕上がりの見本を選ぶ。傾きなどの設定は変えない
         await Until(() => vm.Looks.All(l => l.Sample != null), "見本");
@@ -341,7 +356,7 @@ public sealed class AppTests : IDisposable
         if (OperatingSystem.IsWindows()) Assert.False(FolderOpener.IsOpenInExplorer(_dir));
     }
 
-    /// <summary>横長の画面（MacBook Air の大きさ）でも、補正の段と保存のボタンが一度に見える</summary>
+    /// <summary>横長の画面（MacBook Air の大きさ）でも、補正と保存の段、保存のボタンが一度に見える</summary>
     private static async Task FitsMacScreen(MainWindow w)
     {
         var (width, height) = (w.Width, w.Height);
@@ -349,7 +364,7 @@ public sealed class AppTests : IDisposable
         await Task.Delay(1600); // ボタンの明滅が終わるまで
         Shot(w, "8_mac.png");
         double Bottom(string name) { var c = w.FindControl<Control>(name)!; return c.TranslatePoint(new Point(0, c.Bounds.Height), w)!.Value.Y; }
-        Assert.InRange(Bottom("Step3"), 0, Bottom("ScanButton") - 40);
+        Assert.InRange(Bottom("Step4"), 0, Bottom("ScanButton") - 40);
         Assert.InRange(Bottom("SaveButton"), 0, 800);
         (w.Width, w.Height) = (width, height);
         Dispatcher.UIThread.RunJobs();
