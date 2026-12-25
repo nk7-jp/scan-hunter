@@ -77,7 +77,11 @@ public sealed class AppTests : IDisposable
         Assert.True(vm.IsConnected, vm.ScannerStatus);
         Shot(window, "1_start.png");
 
+        Assert.Equal((1, true, false), (vm.Step, vm.ScanIsNext, vm.SaveIsNext));
         await vm.ScanCommand.ExecuteAsync(null);
+        Assert.Equal((3, false, true), (vm.Step, vm.ScanIsNext, vm.SaveIsNext));
+        Assert.Equal([false, false, true, false], vm.Steps.Select(s => s.IsOpen));
+        await FitsMacScreen(window);
         Assert.Equal(4, vm.Pages.Count);
         Assert.All(vm.ScanSteps, s => Assert.Equal("✓", s.Mark));
         Assert.EndsWith("に接続しました", vm.ScanSteps[0].Text);
@@ -156,6 +160,8 @@ public sealed class AppTests : IDisposable
         Assert.Equal(before, vm.Pages);
         Assert.False(window.FindControl<Border>("DropLine")!.IsVisible);
         await vm.SaveCommand.ExecuteAsync(null);
+        Assert.Equal((1, true, false), (vm.Step, vm.ScanIsNext, vm.SaveIsNext));
+        Shot(window, "9_saved.png");
         Assert.False(vm.HasUnsaved, vm.Message);
         Assert.Equal(Path.Combine(_dir, "out"), opened);
         var pdf = Assert.Single(Directory.GetFiles(Path.Combine(_dir, "out")));
@@ -315,6 +321,20 @@ public sealed class AppTests : IDisposable
         Assert.False(FolderOpener.SameFolder("", _dir));
         // 実際のエクスプローラーにも問い合わせてみる（Windows だけ）
         if (OperatingSystem.IsWindows()) Assert.False(FolderOpener.IsOpenInExplorer(_dir));
+    }
+
+    /// <summary>横長の画面（MacBook Air の大きさ）でも、補正の段と保存のボタンが一度に見える</summary>
+    private static async Task FitsMacScreen(MainWindow w)
+    {
+        var (width, height) = (w.Width, w.Height);
+        (w.Width, w.Height) = (1440, 800);
+        await Task.Delay(1600); // ボタンの明滅が終わるまで
+        Shot(w, "8_mac.png");
+        double Bottom(string name) { var c = w.FindControl<Control>(name)!; return c.TranslatePoint(new Point(0, c.Bounds.Height), w)!.Value.Y; }
+        Assert.InRange(Bottom("Step3"), 0, Bottom("ScanButton") - 40);
+        Assert.InRange(Bottom("SaveButton"), 0, 800);
+        (w.Width, w.Height) = (width, height);
+        Dispatcher.UIThread.RunJobs();
     }
 
     private static void Shot(MainWindow w, string name)

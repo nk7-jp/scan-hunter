@@ -57,16 +57,39 @@
       </DockPanel>
     </Border>
 
-    <!-- 右: 上から順に進む -->
-    <Border DockPanel.Dock="Right" Width="318" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
-        <ScrollViewer>
-          <StackPanel Margin="14,12" Spacing="14">
-
-            <StackPanel Spacing="8">
-              <DockPanel>
-                <Border DockPanel.Dock="Left" Classes="num"><TextBlock Text="1" /></Border>
-                <TextBlock Text="設定" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-              </DockPanel>
+    <!-- 右: 上から順に進む。終わった手順は1行にたたみ、次の手順を目立たせる -->
+    <Border DockPanel.Dock="Right" Width="326" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
+      <!-- スキャンと保存は、手順のすぐ下に置く。手順が長くて収まらないときも、下に見えたままになる -->
+      <DockPanel VerticalAlignment="Top">
+        <Border DockPanel.Dock="Bottom" Padding="10" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
+          <Grid ColumnDefinitions="*,8,*">
+            <Button x:Name="ScanButton" Classes="wide" Classes.next="{Binding ScanIsNext}" Command="{Binding ScanCommand}" IsVisible="{Binding !IsScanning}">
+              <StackPanel Orientation="Horizontal" Spacing="7"><v:OptionIcon Kind="scan" Width="20" Height="20" /><TextBlock Text="スキャン" VerticalAlignment="Center" /></StackPanel>
+            </Button>
+            <Button Classes="wide" Content="中止" Command="{Binding StopScanCommand}" IsVisible="{Binding IsScanning}" />
+            <Button x:Name="SaveButton" Grid.Column="2" Classes="wide" Classes.next="{Binding SaveIsNext}" Command="{Binding SaveCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="7"><v:OptionIcon Kind="save" Width="20" Height="20" /><TextBlock Text="保存" VerticalAlignment="Center" /></StackPanel>
+            </Button>
+          </Grid>
+        </Border>
+        <ScrollViewer x:Name="StepScroll">
+          <StackPanel Margin="10" Spacing="8">
+            <Border x:Name="Step1" Classes="step" Classes.now="{Binding Steps[0].IsNow}" Classes.done="{Binding Steps[0].IsDone}">
+              <StackPanel Spacing="8">
+                <DockPanel>
+                  <ToggleButton Classes="stephead" IsChecked="{Binding Steps[0].IsOpen}" ToolTip.Tip="押すと開く・たたむ">
+                    <DockPanel>
+                      <Border DockPanel.Dock="Left" Classes="num"><Panel>
+                        <TextBlock Text="1" IsVisible="{Binding !Steps[0].IsDone}" /><TextBlock Text="✓" IsVisible="{Binding Steps[0].IsDone}" />
+                      </Panel></Border>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="設定" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock Classes="sub" Text="{Binding Steps[0].Note}" TextTrimming="CharacterEllipsis" IsVisible="{Binding Steps[0].Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                      </StackPanel>
+                    </DockPanel>
+                  </ToggleButton>
+                </DockPanel>
+                <StackPanel Spacing="6" IsVisible="{Binding Steps[0].IsOpen}">
               <StackPanel>
                 <TextBlock Classes="h" Text="サイズ" />
                 <ListBox Classes="seg opt" ItemsSource="{Binding Papers}" SelectedItem="{Binding SelectedPaper}" ItemTemplate="{StaticResource OptionTemplate}" />
@@ -85,19 +108,25 @@
                 <TextBlock Classes="h" Text="解像度" VerticalAlignment="Center" Margin="0" />
                 <ComboBox Grid.Column="1" Width="130" ItemsSource="{Binding Resolutions}" SelectedItem="{Binding SelectedResolution}" DisplayMemberBinding="{Binding Label}" />
               </Grid>
-            </StackPanel>
-
-            <Border Height="1" Background="{DynamicResource Line}" />
-            <StackPanel Spacing="8">
-              <DockPanel>
-                <Border DockPanel.Dock="Left" Classes="num"><TextBlock Text="2" /></Border>
-                <TextBlock Text="スキャン" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-              </DockPanel>
-              <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Classes="sub" />
-              <Button x:Name="ScanButton" Classes="primary" Command="{Binding ScanCommand}" IsVisible="{Binding !IsScanning}">
-                <StackPanel Orientation="Horizontal" Spacing="7"><v:OptionIcon Kind="scan" Width="20" Height="20" /><TextBlock Text="スキャン" VerticalAlignment="Center" /></StackPanel>
-              </Button>
-              <Button Classes="primary" Content="中止" Command="{Binding StopScanCommand}" IsVisible="{Binding IsScanning}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+            <Border x:Name="Step2" Classes="step" Classes.now="{Binding Steps[1].IsNow}" Classes.done="{Binding Steps[1].IsDone}">
+              <StackPanel Spacing="8">
+                <DockPanel>
+                  <ToggleButton Classes="stephead" IsChecked="{Binding Steps[1].IsOpen}" ToolTip.Tip="押すと開く・たたむ">
+                    <DockPanel>
+                      <Border DockPanel.Dock="Left" Classes="num"><Panel>
+                        <TextBlock Text="2" IsVisible="{Binding !Steps[1].IsDone}" /><TextBlock Text="✓" IsVisible="{Binding Steps[1].IsDone}" />
+                      </Panel></Border>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="スキャン" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock Classes="sub" Text="{Binding Steps[1].Note}" TextTrimming="CharacterEllipsis" IsVisible="{Binding Steps[1].Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                      </StackPanel>
+                    </DockPanel>
+                  </ToggleButton>
+                </DockPanel>
+                <StackPanel Spacing="6" IsVisible="{Binding Steps[1].IsOpen}">
               <ProgressBar IsIndeterminate="{Binding IsScanning}" IsVisible="{Binding IsScanning}" Height="3" MinHeight="3" />
               <ItemsControl ItemsSource="{Binding ScanSteps}">
                 <ItemsControl.ItemTemplate>
@@ -109,41 +138,52 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-            </StackPanel>
-
-            <Border Height="1" Background="{DynamicResource Line}" />
-            <StackPanel Spacing="4">
-              <DockPanel>
-                <Border DockPanel.Dock="Left" Classes="num"><TextBlock Text="3" /></Border>
-                <ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding CorrectionsOn}" OnContent="オン" OffContent="オフ" MinWidth="0" AutomationProperties.Name="補正" />
-                <TextBlock Text="補正" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-              </DockPanel>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+            <Border x:Name="Step3" Classes="step" Classes.now="{Binding Steps[2].IsNow}" Classes.done="{Binding Steps[2].IsDone}">
+              <StackPanel Spacing="8">
+                <DockPanel>
+                  <ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding CorrectionsOn}" OnContent="オン" OffContent="オフ" MinWidth="0" AutomationProperties.Name="補正" />
+                  <ToggleButton Classes="stephead" IsChecked="{Binding Steps[2].IsOpen}" ToolTip.Tip="押すと開く・たたむ">
+                    <DockPanel>
+                      <Border DockPanel.Dock="Left" Classes="num"><Panel>
+                        <TextBlock Text="3" IsVisible="{Binding !Steps[2].IsDone}" /><TextBlock Text="✓" IsVisible="{Binding Steps[2].IsDone}" />
+                      </Panel></Border>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="補正" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock Classes="sub" Text="{Binding Steps[2].Note}" TextTrimming="CharacterEllipsis" IsVisible="{Binding Steps[2].Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                      </StackPanel>
+                    </DockPanel>
+                  </ToggleButton>
+                </DockPanel>
+                <StackPanel Spacing="6" IsVisible="{Binding Steps[2].IsOpen}">
               <ListBox Classes="seg opt" ItemsSource="{Binding Scopes}" SelectedItem="{Binding SelectedScope}" ItemTemplate="{StaticResource OptionTemplate}" IsVisible="{Binding HasPages}" />
               <!-- 仕上がりは、今のページで試した見本から選ぶ -->
               <ItemsControl x:Name="LookList" IsEnabled="{Binding CorrectionsOn}" ItemsSource="{Binding Looks}" Margin="-3,0">
-                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:LookItem">
                     <Button Classes="look" Classes.on="{Binding IsActive}" ToolTip.Tip="{Binding Look.Tip}" CommandParameter="{Binding}"
                             Command="{Binding #Root.((vm:MainViewModel)DataContext).UseLookCommand}">
                       <StackPanel>
-                        <Border CornerRadius="4,4,0,0" ClipToBounds="True"><Image Source="{Binding Sample}" Height="80" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" /></Border>
-                        <TextBlock Text="{Binding Look.Name}" HorizontalAlignment="Center" Margin="0,4" />
+                        <Border CornerRadius="4,4,0,0" ClipToBounds="True"><Image Source="{Binding Sample}" Height="52" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" /></Border>
+                        <TextBlock Text="{Binding Look.Name}" HorizontalAlignment="Center" Margin="0,3" FontSize="11" />
                       </StackPanel>
                     </Button>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <TextBlock Classes="sub" Text="{Binding LookHint}" TextWrapping="Wrap" />
-              <UniformGrid Columns="3" Margin="-3,4">
+              <UniformGrid Columns="3" Margin="-3,0">
                 <ToggleButton Classes="tile" IsChecked="{Binding Deskew}" IsEnabled="{Binding CorrectionsOn}" ToolTip.Tip="斜めに入った紙をまっすぐにする">
-                  <StackPanel Spacing="4"><v:OptionIcon Kind="straight" Width="30" Height="30" /><TextBlock Text="傾きを直す" HorizontalAlignment="Center" /></StackPanel>
+                  <StackPanel Spacing="2"><v:OptionIcon Kind="straight" Width="22" Height="22" /><TextBlock Text="傾きを直す" HorizontalAlignment="Center" /></StackPanel>
                 </ToggleButton>
                 <ToggleButton Classes="tile" IsChecked="{Binding AutoTurn}" ToolTip.Tip="横倒しや逆さまのページを、文字を見て正しい向きにする">
-                  <StackPanel Spacing="4"><v:OptionIcon Kind="turn" Width="30" Height="30" /><TextBlock Text="向きを直す" HorizontalAlignment="Center" /></StackPanel>
+                  <StackPanel Spacing="2"><v:OptionIcon Kind="turn" Width="22" Height="22" /><TextBlock Text="向きを直す" HorizontalAlignment="Center" /></StackPanel>
                 </ToggleButton>
                 <ToggleButton Classes="tile" IsChecked="{Binding Crop}" ToolTip.Tip="紙の外側を切り落とす">
-                  <StackPanel Spacing="4"><v:OptionIcon Kind="crop" Width="30" Height="30" /><TextBlock Text="紙の端で切る" HorizontalAlignment="Center" /></StackPanel>
+                  <StackPanel Spacing="2"><v:OptionIcon Kind="crop" Width="22" Height="22" /><TextBlock Text="紙の端で切る" HorizontalAlignment="Center" /></StackPanel>
                 </ToggleButton>
               </UniformGrid>
               <Expander x:Name="FineTune" Header="細かく調整" IsEnabled="{Binding CorrectionsOn}" HorizontalAlignment="Stretch">
@@ -175,14 +215,25 @@
                     <TextBlock Grid.Row="4" Grid.Column="3" Classes="n" Text="{Binding Contrast, StringFormat=0}" />
                 </Grid>
               </Expander>
-            </StackPanel>
-
-            <Border Height="1" Background="{DynamicResource Line}" />
-            <StackPanel Spacing="6">
-              <DockPanel>
-                <Border DockPanel.Dock="Left" Classes="num"><TextBlock Text="4" /></Border>
-                <TextBlock Text="保存" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-              </DockPanel>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+            <Border x:Name="Step4" Classes="step" Classes.now="{Binding Steps[3].IsNow}" Classes.done="{Binding Steps[3].IsDone}">
+              <StackPanel Spacing="8">
+                <DockPanel>
+                  <ToggleButton Classes="stephead" IsChecked="{Binding Steps[3].IsOpen}" ToolTip.Tip="押すと開く・たたむ">
+                    <DockPanel>
+                      <Border DockPanel.Dock="Left" Classes="num"><Panel>
+                        <TextBlock Text="4" IsVisible="{Binding !Steps[3].IsDone}" /><TextBlock Text="✓" IsVisible="{Binding Steps[3].IsDone}" />
+                      </Panel></Border>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="保存" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock Classes="sub" Text="{Binding Steps[3].Note}" TextTrimming="CharacterEllipsis" IsVisible="{Binding Steps[3].Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                      </StackPanel>
+                    </DockPanel>
+                  </ToggleButton>
+                </DockPanel>
+                <StackPanel Spacing="6" IsVisible="{Binding Steps[3].IsOpen}">
               <ListBox Classes="seg opt" ItemsSource="{Binding Formats}" SelectedItem="{Binding SelectedFormat}" ItemTemplate="{StaticResource OptionTemplate}" />
               <CheckBox Content="白紙のページは保存から外す" IsChecked="{Binding SkipBlankPages}" />
               <TextBlock Classes="sub" Text="名前（{日付} と {時刻} は自動で入ります）" />
@@ -193,12 +244,9 @@
                 <TextBox Text="{Binding SaveFolder}" />
               </DockPanel>
               <CheckBox Content="保存したらフォルダーを開く" IsChecked="{Binding OpenFolderAfterSave}" ToolTip.Tip="すでに開いているときは、新しく開きません" />
-              <Button x:Name="SaveButton" Classes="wide" Classes.primary="{Binding HasUnsaved}" Command="{Binding SaveCommand}">
-                <StackPanel Orientation="Horizontal" Spacing="7"><v:OptionIcon Kind="save" Width="20" Height="20" /><TextBlock Text="保存" VerticalAlignment="Center" /></StackPanel>
-              </Button>
-            </StackPanel>
-
-            <Border Height="1" Background="{DynamicResource Line}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
             <Expander Header="スキャナーとアプリの設定" HorizontalAlignment="Stretch" IsExpanded="{Binding !IsConnected, Mode=OneWay}">
               <StackPanel Spacing="8">
               <TextBlock Text="{Binding ScannerStatus}" TextWrapping="Wrap" />
@@ -230,6 +278,7 @@
             </Grid>
           </StackPanel>
         </ScrollViewer>
+      </DockPanel>
     </Border>
 
     <!-- 下: 知らせ -->

@@ -76,6 +76,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Apply(s.Scan);
         Pages.CollectionChanged += (_, _) => { Renumber(); PagesChanged(); };
         Changed();
+        GoTo(1);
         _ = RenderAsync(); // 仕上がりの見本
     }
 
@@ -260,6 +261,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         foreach (var p in Pages) p.IsPlain = !value;
         OnPropertyChanged(nameof(Comparing)); OnPropertyChanged(nameof(LookHint));
+        UpdateSteps();
         if (HasPages) IsSaved = false;
         _ = RenderAsync();
         QueueThumbnails(all: true);
@@ -358,6 +360,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var scan = Scan;
         Summary = scan.Describe();
         foreach (var p in Presets) p.IsActive = p.Preset.Scan == scan && p.Preset.Corrections == _common;
+        UpdateSteps();
         SaveSettings();
     }
 
@@ -390,11 +393,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var (settings, corrections, skip) = (Scan, _common, SkipBlankPages);
         IsScanning = true;
+        GoTo(2);
         ScanSteps.Clear();
         Message = "スキャンしています…";
         _scan = new CancellationTokenSource();
         var ct = _scan.Token;
         int count = 0, blank = 0;
+        var done = false;
         string? front = null;
         try
         {
@@ -415,6 +420,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 if (!item.Included) blank++;
             }
             FinishStep("✓", keep: false);
+            done = count > 0;
             Message = count == 0 ? "ページが届きませんでした。原稿を確認してください。"
                 : $"{count}ページをスキャンしました。" + (blank > 0 ? $"白紙の{blank}ページは保存から外しています。" : "");
             ScanSteps.Add(new ScanStep(Message) { Mark = count == 0 ? "✕" : "✓" });
@@ -430,6 +436,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             IsScanning = false;
             _scan.Dispose(); _scan = null;
+            GoTo(done ? 3 : 2); // うまくいかなかったときは、理由の見える段に残る
         }
     }
 
@@ -468,9 +475,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(HasPages)); OnPropertyChanged(nameof(PageSummary)); OnPropertyChanged(nameof(HasUnsaved));
         SaveCommand.NotifyCanExecuteChanged(); ClearCommand.NotifyCanExecuteChanged();
+        FollowPages();
     }
 
-    partial void OnIsSavedChanged(bool value) => OnPropertyChanged(nameof(HasUnsaved));
+    partial void OnIsSavedChanged(bool value) { OnPropertyChanged(nameof(HasUnsaved)); FollowPages(); }
 
     private void Renumber() { for (var i = 0; i < Pages.Count; i++) Pages[i].Number = i + 1; }
 
@@ -643,11 +651,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var pages = Pages.Where(p => p.Included).Select(p => p.ToExport()).ToList();
         var (folder, name, format) = (SaveFolder, PageExporter.ExpandName(NameTemplate, DateTime.Now), Scan.Format);
         IsSaving = true;
+        var ok = false;
         IsSaved = true; // 保存中に変更があれば false に戻る
         try
         {
             var progress = new Progress<int>(i => { if (IsSaving) Message = $"保存しています… {i} / {pages.Count}"; });
             var files = await Task.Run(() => PageExporter.Save(pages, folder, name, format, progress));
+            ok = true;
             LastSaved = files[0];
             Message = files.Count == 1 ? $"保存しました: {Path.GetFileName(files[0])}" : $"{files.Count}個のファイルを保存しました。";
             if (OpenFolderAfterSave) ShowFolder(Path.GetDirectoryName(files[0])!);
@@ -658,6 +668,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Message = "保存できませんでした: " + e.Message;
         }
         finally { IsSaving = false; }
+        GoTo(!ok ? 4 : IsSaved ? 1 : 3); // 保存中に直したページがあれば、もう一度確かめてもらう
     }
 
     private void ShowFolder(string folder)
