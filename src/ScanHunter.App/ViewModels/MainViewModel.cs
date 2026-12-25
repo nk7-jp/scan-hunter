@@ -661,6 +661,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial bool OpenFolderAfterSave { get; set; }
     /// <summary>フォルダーを開く方法（テストで差し替える）</summary>
     public Action<string> OpenFolder { get; init; } = FolderOpener.OpenIfClosed;
+    /// <summary>保存に失敗した理由。長くても読めるよう、保存の段に出す</summary>
+    [ObservableProperty] public partial string? SaveError { get; private set; }
     [ObservableProperty] public partial string? LastSaved { get; private set; }
     private bool CanSave => !IsSaving && !IsScanning && Pages.Any(p => p.Included);
 
@@ -670,6 +672,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var pages = Pages.Where(p => p.Included).Select(p => p.ToExport()).ToList();
         var (folder, name, format) = (SaveFolder, PageExporter.ExpandName(NameTemplate, DateTime.Now), Scan.Format);
         IsSaving = true;
+        SaveError = null;
         var ok = false;
         IsSaved = true; // 保存中に変更があれば false に戻る
         try
@@ -684,7 +687,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or ArgumentException)
         {
             IsSaved = false;
-            Message = "保存できませんでした: " + e.Message;
+            Message = SaveError = "保存できませんでした: " + (e is UnauthorizedAccessException
+                ? OperatingSystem.IsMacOS()
+                    ? "保存先に書き込めません。システム設定 › プライバシーとセキュリティ › ファイルとフォルダ で Scan Hunter を許可するか、別のフォルダーを選んでください。"
+                    : "保存先に書き込めません。別のフォルダーを選んでください。"
+                : e.Message);
         }
         finally { IsSaving = false; }
         GoTo(!ok ? 4 : IsSaved ? 1 : 3); // 保存中に直したページがあれば、もう一度確かめてもらう

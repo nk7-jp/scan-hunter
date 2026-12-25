@@ -96,6 +96,7 @@ public sealed class Updater(Uri releases, Version current, string? target, strin
     {
         if (target == null) throw new UpdateException(OperatingSystem.IsMacOS()
             ? "「Scan Hunter」をアプリケーションに移して開き直すと、更新できます。" : "この起動方法では更新できません。");
+        await _cleanUp; // これから置くファイルを、前の更新の片付けが消さないように
         var file = target + ".download";
         try
         {
@@ -156,37 +157,77 @@ public sealed class Updater(Uri releases, Version current, string? target, strin
         finally { TryRemove(dir); }
     }
 
-    /// <summary>入れ替えて新しい版を起動する。このあとすぐにアプリを終えること。起動できなければ元の版に戻す。</summary>
-    /// <returns>新しい版を起動できたか。false なら、入れ替えは済んだが自分では起動できなかった</returns>
-    public async Task<bool> InstallAsync(Action<string>? launch = null, TimeSpan? retryDelay = null)
+    /// <summary>
+    /// となりに置いた新しい版を、入れ替え役として起動する。このあとすぐにアプリを終えること。
+    /// いまの版の終わりを待って、新しい版の側が <see cref="SwapAsync"/> で入れ替える。
+    /// </summary>
+    /// <remarks>
+    /// 動いている間に自分の exe を入れ替えてはいけない。1つにまとめた exe は、部品を使うときに初めて自分のファイルから読むので、
+    /// 中身が変わると残りの部品を読めなくなる（0.1.7 までは、このため新しい版を起動できずに更新が失敗していた）。
+    /// </remarks>
+    public void Install(Action<string, string[]>? start = null)
     {
         if (target == null) throw new InvalidOperationException();
+        try { (start ?? Start)(Program(Staged), ["--install", target, Environment.ProcessId.ToString()]); }
+        catch (Exception e) when (IsFileError(e)) { throw new UpdateException("新しい版に入れ替えられませんでした。今の版のまま使えます: " + Reason(e), e); }
+    }
+
+    /// <summary>入れ替え役として起動されたときの処理。source（自分）を target に置き、起動する。だめなら元の版に戻して起動する。</summary>
+    /// <returns>入れ替えられたか</returns>
+    public static async Task<bool> SwapAsync(string source, string target, int waitFor, Action<string, string[]>? launch = null, TimeSpan? retryDelay = null)
+    {
+        if (!await WaitExitAsync(waitFor)) return false; // まだ使われているので、何も変えない
+        launch ??= Launch;
         var delay = retryDelay ?? TimeSpan.FromSeconds(1);
+        string copy = target + ".copy", old = target + ".old";
         try
         {
-            await RetryAsync(() => Remove(Old), delay);
-            await RetryAsync(() => Move(target, Old), delay); // 動いている exe は上書きできないが、名前は変えられる
+            // 自分は動いているので動かさず、写しを置く
+            await RetryAsync(() => { Remove(copy); Copy(source, copy); }, delay);
+            await RetryAsync(() => Remove(old), delay);
+            await RetryAsync(() => Move(target, old), delay);
             try
             {
-                await RetryAsync(() => Move(Staged, target), delay);
-                await RetryAsync(() => (launch ?? Launch)(target), delay);
+                await RetryAsync(() => Move(copy, target), delay);
+                await RetryAsync(() => launch(target, []), delay);
                 return true;
             }
             catch (Exception e) when (IsFileError(e))
             {
-                if (!Exists(target) || TryRemove(target)) Move(Old, target);
-                // 新しい版がつかまれていて消せないときは、そのまま置いておく。中身は確かめてあるので、次に開けば新しい版になる
-                else return false;
+                await RetryAsync(() => { if (Exists(target)) Remove(target); }, delay);
+                await RetryAsync(() => Move(old, target), delay);
                 throw;
             }
         }
         catch (Exception e) when (IsFileError(e))
         {
-            throw new UpdateException("新しい版に入れ替えられなかったため、今の版のまま使います: " + e.Message, e);
+            TryRemove(copy);
+            if (Exists(target)) launch(target, ["--update-failed", Reason(e)]);
+            return false;
         }
     }
 
+    private static async Task<bool> WaitExitAsync(int pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            await p.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(1));
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { } // もう終わっている
+        catch (TimeoutException) { return false; }
+        return true;
+    }
+
+    /// <summary>入れ替え役として動いているときの、自分の場所。Mac は .app 全体</summary>
+    public static string Self() => OperatingSystem.IsMacOS()
+        ? new DirectoryInfo(AppContext.BaseDirectory).Parent!.Parent!.FullName : Environment.ProcessPath!;
+
+    private static string Program(string app) => OperatingSystem.IsMacOS() ? Path.Combine(app, "Contents/MacOS/ScanHunter") : app;
+
     private static bool IsFileError(Exception e) => e is IOException or UnauthorizedAccessException or Win32Exception;
+
+    private static string Reason(Exception e) => e.Message.Length > 0 ? e.Message : $"{e.GetType().Name} 0x{e.HResult:X8}";
 
     /// <summary>置いたばかりのファイルは、ウイルス対策ソフトが調べ終わるまで開けないことがあるので、少し待って繰り返す。</summary>
     private static async Task RetryAsync(Action action, TimeSpan delay)
@@ -200,19 +241,34 @@ public sealed class Updater(Uri releases, Version current, string? target, strin
 
     private static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
 
-    private static void Launch(string app)
+    private static void Start(string file, string[] args) => Process.Start(new ProcessStartInfo(file, args))?.Dispose();
+
+    private static void Launch(string app, string[] args)
     {
-        if (!OperatingSystem.IsMacOS()) { Process.Start(new ProcessStartInfo(app))?.Dispose(); return; }
-        using var p = Process.Start(new ProcessStartInfo("/usr/bin/open") { ArgumentList = { "-n", app } })!;
-        p.WaitForExit();
-        if (p.ExitCode != 0) throw new IOException("新しい版を起動できませんでした。");
+        if (OperatingSystem.IsMacOS()) Run("/usr/bin/open", ["-n", app, "--args", .. args]); else Start(app, args);
     }
 
-    /// <summary>更新で残った前の版を消す。前の版が終わりきるまで少し待つ。</summary>
-    public async Task CleanUpAsync()
+    private static void Run(string file, string[] args)
     {
-        if (target == null) return;
-        for (var i = 0; i < 20 && !TryRemove(Old); i++) await Task.Delay(1000);
+        using var p = Process.Start(new ProcessStartInfo(file, args))!;
+        p.WaitForExit();
+        if (p.ExitCode != 0) throw new IOException($"{Path.GetFileName(file)} が失敗しました（{p.ExitCode}）。");
+    }
+
+    private Task _cleanUp = Task.CompletedTask;
+
+    /// <summary>更新で残った前の版と入れ替え役を消す。どちらも終わりきるまで少し待つ。</summary>
+    public Task CleanUpAsync() => _cleanUp = target == null ? Task.CompletedTask : CleanUp();
+
+    private async Task CleanUp()
+    {
+        for (var i = 0; i < 20 && !(TryRemove(Old) & TryRemove(Staged)); i++) await Task.Delay(1000);
+    }
+
+    private static void Copy(string from, string to)
+    {
+        // Mac は実行権限と署名を保つため ditto で写す
+        if (Directory.Exists(from)) Run("/usr/bin/ditto", [from, to]); else File.Copy(from, to);
     }
 
     private static void Move(string from, string to)
