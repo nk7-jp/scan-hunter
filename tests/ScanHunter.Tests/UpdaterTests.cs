@@ -59,6 +59,13 @@ public sealed class UpdaterTests : IDisposable
     public async Task まだ何も公開していなければ最新とみなす() => Assert.Null(await Make().CheckAsync());
 
     [Fact]
+    public async Task このOSの分がまだなければ_公開されるまで待つ()
+    {
+        _json = """{"tag_name":"v0.2.0","assets":[{"name":"ScanHunter-Mac.zip","digest":null,"browser_download_url":"x"}]}""";
+        Assert.Null(await Make().CheckAsync());
+    }
+
+    [Fact]
     public async Task 入れ替えて起動し_前の版を片付ける()
     {
         Publish("v0.2.0");
@@ -98,7 +105,7 @@ public sealed class UpdaterTests : IDisposable
     [Theory]
     [InlineData("{}")]
     [InlineData("<html>")]
-    [InlineData("""{"tag_name":"v0.2.0","assets":[]}""")]
+    [InlineData("""{"tag_name":"v0.2.0"}""")]
     public async Task 読めない応答は更新の失敗として扱う(string json)
     {
         _json = json;

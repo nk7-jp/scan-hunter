@@ -68,7 +68,9 @@ public sealed class Updater(Uri feed, Version current, string? target, string as
             using var json = JsonDocument.Parse(await res.Content.ReadAsStringAsync(cts.Token));
             var version = Normalize(Version.Parse(json.RootElement.GetProperty("tag_name").GetString()!.TrimStart('v')));
             if (version <= current) return null;
-            var asset = json.RootElement.GetProperty("assets").EnumerateArray().First(a => a.GetProperty("name").GetString() == assetName);
+            // Windows 版だけ先に公開されることがある。この OS の分がまだなければ、次の確認まで待つ
+            var asset = json.RootElement.GetProperty("assets").EnumerateArray().FirstOrDefault(a => a.GetProperty("name").GetString() == assetName);
+            if (asset.ValueKind == JsonValueKind.Undefined) return null;
             var url = new Uri(asset.GetProperty("browser_download_url").GetString()!);
             var digest = asset.GetProperty("digest").GetString() ?? "";
             if (!digest.StartsWith("sha256:") || (url.Scheme != Uri.UriSchemeHttps && !url.IsLoopback)) throw new FormatException();
