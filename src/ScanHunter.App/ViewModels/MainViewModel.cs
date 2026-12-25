@@ -11,7 +11,18 @@ using SkiaSharp;
 
 namespace ScanHunter.App.ViewModels;
 
-public sealed record Option<T>(string Label, T Value);
+/// <param name="Icon">OptionIcon の絵の名前</param>
+/// <param name="Small">あまり使わないので小さく出す</param>
+public sealed record Option<T>(string Label, T Value, string? Icon = null, string? Tip = null, bool Small = false) : IOption;
+
+/// <summary>画面のひな形から、値の型によらず使うためのもの</summary>
+public interface IOption
+{
+    string Label { get; }
+    string? Icon { get; }
+    string? Tip { get; }
+    bool Small { get; }
+}
 
 public sealed partial class PresetItem(Preset preset) : ObservableObject
 {
@@ -38,7 +49,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _updater = updater;
         _loading = true; // 読み込みの途中で、初期値を設定ファイルに書かないように
         var s = store.Load();
-        Host = s.ScannerHost; SaveFolder = s.SaveFolder; NameTemplate = s.NameTemplate; SkipBlankPages = s.SkipBlankPages;
+        Host = s.ScannerHost; SaveFolder = s.SaveFolder; NameTemplate = s.NameTemplate; SkipBlankPages = s.SkipBlankPages; OpenFolderAfterSave = s.OpenFolderAfterSave;
+        AskOnStart = IsAsking = s.AskOnStart;
         foreach (var p in s.Presets) Presets.Add(new PresetItem(p));
         ShowCorrections(s.Corrections);
         Apply(s.Scan);
@@ -113,14 +125,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     // ---- 設定 ----
 
-    public IReadOnlyList<Option<string>> Papers { get; } = Paper.All.Select(p => new Option<string>(p.Name, p.Id)).ToList();
+    public IReadOnlyList<Option<string>> Papers { get; } = Paper.All.Select(p => new Option<string>(p.Name, p.Id,
+        Tip: p.Id switch { "auto" => "紙の大きさを見て決めます", "receipt" => "幅100mmまで。長さは紙に合わせます", _ => $"{p.WidthMm}×{p.HeightMm}mm" },
+        Small: p.Id is not ("auto" or "a4" or "a5" or "b5"))).ToList();
     public IReadOnlyList<Option<PaperSource>> Sources { get; } = [new("自動", PaperSource.Auto), new("ADF", PaperSource.Feeder), new("原稿台", PaperSource.Platen)];
-    public IReadOnlyList<Option<bool>> Sides { get; } = [new("両面", true), new("片面", false)];
-    public IReadOnlyList<Option<ColorChoice>> Colors { get; } = [new("自動", ColorChoice.Auto), new("カラー", ColorChoice.Color), new("グレー", ColorChoice.Gray), new("白黒", ColorChoice.BlackWhite)];
+    public IReadOnlyList<Option<bool>> Sides { get; } = [new("両面", true, "duplex"), new("片面", false, "simplex")];
+    public IReadOnlyList<Option<ColorChoice>> Colors { get; } = [new("自動", ColorChoice.Auto, Tip: "色が使われているページだけカラーにします"), new("カラー", ColorChoice.Color, "color"),
+        new("モノクロ", ColorChoice.Gray, "gray", "濃淡を残す。ふつうの書類や写真に"), new("白黒", ColorChoice.BlackWhite, "bw", "黒と白だけにする。文字だけの書類に")];
     public IReadOnlyList<Option<FileFormat>> Formats { get; } = [new("PDF", FileFormat.Pdf), new("JPEG", FileFormat.Jpeg), new("PNG", FileFormat.Png)];
     public ObservableCollection<Option<int>> Resolutions { get; } = [];
 
     [ObservableProperty] public partial Option<string>? SelectedPaper { get; set; }
+    [ObservableProperty] public partial bool StandardSizes { get; set; }
+    public bool IsAutoPaper => SelectedPaper?.Value == "auto";
     [ObservableProperty] public partial Option<PaperSource>? SelectedSource { get; set; }
     [ObservableProperty] public partial Option<bool>? SelectedSide { get; set; }
     [ObservableProperty] public partial Option<ColorChoice>? SelectedColor { get; set; }
@@ -129,13 +146,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial bool SkipBlankPages { get; set; }
     [ObservableProperty] public partial string SaveFolder { get; set; }
     [ObservableProperty] public partial string NameTemplate { get; set; }
+    /// <summary>起動したときに、いつも変わる設定を1回聞く</summary>
+    [ObservableProperty] public partial bool AskOnStart { get; set; }
+    [ObservableProperty] public partial bool IsAsking { get; private set; }
+    [RelayCommand] private void FinishAsking() => IsAsking = false;
+
     [ObservableProperty] public partial string Summary { get; private set; } = "";
 
     public bool SideEnabled => SelectedSource?.Value != PaperSource.Platen;
 
     public ScanSettings Scan => new()
     {
-        PaperId = SelectedPaper?.Value ?? "auto", Source = SelectedSource?.Value ?? PaperSource.Auto, Duplex = SelectedSide?.Value ?? true,
+        PaperId = SelectedPaper?.Value ?? "auto", StandardSizes = StandardSizes, Source = SelectedSource?.Value ?? PaperSource.Auto, Duplex = SelectedSide?.Value ?? true,
         Color = SelectedColor?.Value ?? ColorChoice.Auto, Dpi = SelectedResolution?.Value ?? 300, Format = SelectedFormat?.Value ?? FileFormat.Pdf,
     };
 
@@ -143,6 +165,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         _loading = true;
         SelectedPaper = Papers.First(o => o.Value == s.Paper.Id);
+        StandardSizes = s.StandardSizes;
         SelectedSource = Sources.First(o => o.Value == s.Source);
         SelectedSide = Sides.First(o => o.Value == s.Duplex);
         SelectedColor = Colors.First(o => o.Value == s.Color);
@@ -169,6 +192,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     // ---- 補正 ----
 
     [ObservableProperty] public partial bool Deskew { get; set; }
+    [ObservableProperty] public partial bool AutoTurn { get; set; }
     [ObservableProperty] public partial bool Crop { get; set; }
     [ObservableProperty] public partial double Whiten { get; set; }
     [ObservableProperty] public partial double BleedThrough { get; set; }
@@ -180,7 +204,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public Corrections Corrections => new()
     {
-        Deskew = Deskew, Crop = Crop, Whiten = (int)Whiten, BleedThrough = (int)BleedThrough, TextDarken = (int)TextDarken,
+        Deskew = Deskew, AutoTurn = AutoTurn, Crop = Crop, Whiten = (int)Whiten, BleedThrough = (int)BleedThrough, TextDarken = (int)TextDarken,
         Brightness = (int)Brightness, Contrast = (int)Contrast,
     };
 
@@ -191,8 +215,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var was = _loading;
         _loading = true;
-        (Deskew, Crop, Whiten, BleedThrough, TextDarken, Brightness, Contrast) =
-            (c.Deskew, c.Crop, c.Whiten, c.BleedThrough, c.TextDarken, c.Brightness, c.Contrast);
+        (Deskew, AutoTurn, Crop, Whiten, BleedThrough, TextDarken, Brightness, Contrast) =
+            (c.Deskew, c.AutoTurn, c.Crop, c.Whiten, c.BleedThrough, c.TextDarken, c.Brightness, c.Contrast);
         if (common) _common = c;
         _loading = was;
     }
@@ -227,7 +251,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (_loading) return;
         switch (e.PropertyName)
         {
-            case nameof(Deskew) or nameof(Crop) or nameof(Whiten) or nameof(BleedThrough) or nameof(TextDarken) or nameof(Brightness) or nameof(Contrast):
+            case nameof(Deskew) or nameof(AutoTurn) or nameof(Crop) or nameof(Whiten) or nameof(BleedThrough) or nameof(TextDarken) or nameof(Brightness) or nameof(Contrast):
                 CorrectionsChanged();
                 break;
             case nameof(SelectedSource) or nameof(SelectedSide):
@@ -235,8 +259,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 SetResolutions();
                 Changed();
                 break;
-            case nameof(SelectedPaper) or nameof(SelectedColor) or nameof(SelectedResolution) or nameof(SelectedFormat)
-                or nameof(SkipBlankPages) or nameof(SaveFolder) or nameof(NameTemplate):
+            case nameof(SelectedPaper):
+                OnPropertyChanged(nameof(IsAutoPaper));
+                Changed();
+                break;
+            case nameof(StandardSizes) or nameof(OpenFolderAfterSave) or nameof(SelectedColor) or nameof(SelectedResolution) or nameof(SelectedFormat)
+                or nameof(SkipBlankPages) or nameof(AskOnStart) or nameof(SaveFolder) or nameof(NameTemplate):
                 Changed();
                 break;
         }
@@ -251,7 +279,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void UsePreset(PresetItem p)
     {
         Apply(p.Preset.Scan);
-        OnPropertyChanged(nameof(SideEnabled));
+        OnPropertyChanged(nameof(SideEnabled)); OnPropertyChanged(nameof(IsAutoPaper));
         // すでにあるページの見た目は変えない。次のスキャンから使う
         if (Pages.Count == 0) ShowCorrections(p.Preset.Corrections); else _common = p.Preset.Corrections;
         Changed();
@@ -291,7 +319,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _store.Save(new AppSettings
             {
-                ScannerHost = Host, SaveFolder = SaveFolder, NameTemplate = NameTemplate, SkipBlankPages = SkipBlankPages,
+                ScannerHost = Host, SaveFolder = SaveFolder, NameTemplate = NameTemplate, SkipBlankPages = SkipBlankPages, AskOnStart = AskOnStart, OpenFolderAfterSave = OpenFolderAfterSave,
                 Scan = Scan, Corrections = _common, Presets = Presets.Select(p => p.Preset).ToList(),
             });
         }
@@ -314,11 +342,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _scan = new CancellationTokenSource();
         var ct = _scan.Token;
         int count = 0, blank = 0;
+        string? front = null;
         try
         {
             await foreach (var raw in ScannerClient.ForHost(Host).ScanAsync(settings, _info!, ct))
             {
-                var item = await Task.Run(() => PageItem.Create(raw, settings, corrections, skip, _temp), CancellationToken.None);
+                var item = await Task.Run(() => PageItem.Create(raw, settings, corrections, skip, _temp, front), CancellationToken.None);
+                if (!raw.IsBack) front = item.Analysis.PaperLabel;
                 item.PropertyChanged += (_, e) =>
                 {
                     if (e.PropertyName is nameof(PageItem.Included)) { IsSaved = false; PagesChanged(); }
@@ -451,7 +481,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 _again = false;
                 var page = SelectedPage;
                 if (page == null) { Before = After = null; continue; }
-                var (c, turns, cached) = (page.Corrections, page.Turns, _preview);
+                var (c, turns, cached) = (page.Corrections, page.AllTurns, _preview);
                 var (preview, before, after) = await Task.Run(() =>
                 {
                     var pv = cached is { } x && x.Page == page ? x : Preview.Load(page);
@@ -489,6 +519,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     // ---- 保存 ----
 
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(SaveCommand), nameof(ScanCommand), nameof(ClearCommand))] public partial bool IsSaving { get; set; }
+    /// <summary>保存したあと、保存先のフォルダーが開いていなければ開く</summary>
+    [ObservableProperty] public partial bool OpenFolderAfterSave { get; set; }
+    /// <summary>フォルダーを開く方法（テストで差し替える）</summary>
+    public Action<string> OpenFolder { get; init; } = FolderOpener.OpenIfClosed;
     [ObservableProperty] public partial string? LastSaved { get; private set; }
     private bool CanSave => !IsSaving && !IsScanning && Pages.Any(p => p.Included);
 
@@ -505,6 +539,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var files = await Task.Run(() => PageExporter.Save(pages, folder, name, format, progress));
             LastSaved = files[0];
             Message = files.Count == 1 ? $"保存しました: {Path.GetFileName(files[0])}" : $"{files.Count}個のファイルを保存しました。";
+            if (OpenFolderAfterSave) ShowFolder(Path.GetDirectoryName(files[0])!);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or ArgumentException)
         {
@@ -512,6 +547,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Message = "保存できませんでした: " + e.Message;
         }
         finally { IsSaving = false; }
+    }
+
+    private void ShowFolder(string folder)
+    {
+        try { OpenFolder(folder); }
+        catch (Exception e) when (e is Win32Exception or IOException or InvalidOperationException) { Message += "（フォルダーは開けませんでした）"; }
     }
 
     public void Dispose()

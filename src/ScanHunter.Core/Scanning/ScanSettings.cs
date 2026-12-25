@@ -13,12 +13,13 @@ public sealed record Paper(string Id, string Name, double WidthMm, double Height
     [
         Auto,
         new("a4", "A4", 210, 297),
-        new("b5", "B5", 182, 257),
         new("a5", "A5", 148, 210),
+        new("b5", "B5", 182, 257),
         new("a6", "A6", 105, 148),
         new("hagaki", "はがき", 100, 148),
         new("card", "名刺", 91, 55),
-        new("receipt", "レシート", 80, 297, AutoCrop: true),
+        // 幅は 58mm か 80mm が多く、長さはまちまち。少し広く読んで紙の端で切り抜く
+        new("receipt", "レシート", 100, 297, AutoCrop: true),
         new("letter", "レター", 215.9, 279.4),
         new("legal", "リーガル", 215.9, 355.6),
     ];
@@ -29,6 +30,8 @@ public sealed record Paper(string Id, string Name, double WidthMm, double Height
 public sealed record ScanSettings
 {
     public string PaperId { get; init; } = "auto";
+    /// <summary>サイズ自動のとき、A4 や A5 などの定型サイズを基本に決める</summary>
+    public bool StandardSizes { get; init; } = true;
     public PaperSource Source { get; init; } = PaperSource.Auto;
     public bool Duplex { get; init; } = true;
     public ColorChoice Color { get; init; } = ColorChoice.Auto;
@@ -41,7 +44,7 @@ public sealed record ScanSettings
     /// <summary>ボタンに出す設定の中身。例: 自動サイズ・両面・カラー・300dpi・PDF</summary>
     public string Describe()
     {
-        var parts = new List<string> { Paper.Id == "auto" ? "サイズ自動" : Paper.Name };
+        var parts = new List<string> { Paper.Id == "auto" ? StandardSizes ? "サイズ自動" : "サイズ自動（実寸）" : Paper.Name };
         parts.Add(Source switch
         {
             PaperSource.Platen => "原稿台",
@@ -51,7 +54,7 @@ public sealed record ScanSettings
         parts.Add(Color switch
         {
             ColorChoice.Color => "カラー",
-            ColorChoice.Gray => "グレー",
+            ColorChoice.Gray => "モノクロ",
             ColorChoice.BlackWhite => "白黒",
             _ => "色自動",
         });

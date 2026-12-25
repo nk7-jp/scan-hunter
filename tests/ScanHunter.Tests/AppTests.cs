@@ -68,9 +68,11 @@ public sealed class AppTests : IDisposable
     {
         using var scanner = new FakeScanner(Document(1.8, stamp: true), Document(-0.9), Document(1.2), Document(0, blank: true));
         Store.Save(new AppSettings { ScannerHost = scanner.Host, SaveFolder = Path.Combine(_dir, "out"), NameTemplate = "見積", Scan = new ScanSettings { Dpi = 200 } });
-        using var vm = new MainViewModel(Store);
+        string? opened = null;
+        using var vm = new MainViewModel(Store) { OpenFolder = f => opened = f };
         var window = new MainWindow { DataContext = vm, Width = 1280, Height = 860 };
         window.Show();
+        vm.FinishAskingCommand.Execute(null);
         await vm.ConnectOnStartAsync();
         Assert.True(vm.IsConnected, vm.ScannerStatus);
         Shot(window, "1_start.png");
@@ -101,6 +103,7 @@ public sealed class AppTests : IDisposable
         Assert.True(vm.HasUnsaved);
         await vm.SaveCommand.ExecuteAsync(null);
         Assert.False(vm.HasUnsaved, vm.Message);
+        Assert.Equal(Path.Combine(_dir, "out"), opened);
         var pdf = Assert.Single(Directory.GetFiles(Path.Combine(_dir, "out")));
         Assert.Equal("見積.pdf", Path.GetFileName(pdf));
         Assert.Contains("/Count 3", System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(pdf)));
@@ -127,6 +130,29 @@ public sealed class AppTests : IDisposable
         Assert.Equal(("ノート", "B5・両面・色自動・300dpi・PDF"), (again.Presets[^1].Name, again.Presets[^1].Detail));
         again.UsePresetCommand.Execute(again.Presets[^1]);
         Assert.True(again.Presets[^1].IsActive);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task 起動時に設定を1回聞く() => Session.Dispatch(() =>
+    {
+        using (var vm = new MainViewModel(Store))
+        {
+            var window = new MainWindow { DataContext = vm, Width = 980, Height = 600 };
+            window.Show();
+            Assert.True(vm.IsAsking);
+            Shot(window, "0_ask.png");
+            var start = window.FindControl<Button>("StartButton")!;
+            var bottom = start.TranslatePoint(new Point(0, start.Bounds.Height), window)!.Value.Y;
+            Assert.InRange(bottom, 0, 600); // 一番小さい窓でも押せる
+            vm.SelectedPaper = vm.Papers.First(p => p.Label == "B5");
+            window.KeyPressQwerty(Avalonia.Input.PhysicalKey.Enter, Avalonia.Input.RawInputModifiers.None);
+            Assert.False(vm.IsAsking);
+            vm.AskOnStart = false;
+            window.DataContext = null;
+        }
+        using var again = new MainViewModel(Store);
+        Assert.False(again.IsAsking);
+        Assert.StartsWith("B5・", again.Summary);
     }, CancellationToken.None);
 
     [Fact]
@@ -172,6 +198,19 @@ public sealed class AppTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, "settings.json"), "{ こわれた");
         Assert.Equal(4, Store.Load().Presets.Count);
         Assert.True(File.Exists(Path.Combine(_dir, "settings.json.broken")));
+    }
+
+    [Theory]
+    [InlineData("a b", true)]
+    [InlineData("保存先", true)]
+    [InlineData("other", false)]
+    public void 開いているフォルダーかを見分ける(string name, bool same)
+    {
+        var url = new Uri(Path.Combine(_dir, name)).AbsoluteUri;
+        Assert.Equal(same, FolderOpener.SameFolder(url, Path.Combine(_dir, same ? name : "x") + Path.DirectorySeparatorChar));
+        Assert.False(FolderOpener.SameFolder("", _dir));
+        // 実際のエクスプローラーにも問い合わせてみる（Windows だけ）
+        if (OperatingSystem.IsWindows()) Assert.False(FolderOpener.IsOpenInExplorer(_dir));
     }
 
     private static void Shot(MainWindow w, string name)

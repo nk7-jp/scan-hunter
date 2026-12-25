@@ -23,12 +23,15 @@ public sealed partial class PageItem : ObservableObject, IDisposable
     [ObservableProperty] public partial Corrections Corrections { get; set; }
     [ObservableProperty] public partial int Turns { get; set; }
 
+    /// <summary>自動で直した分と、手で回した分を合わせた回数</summary>
+    public int AllTurns => Turns + (Corrections.AutoTurn ? Analysis.TurnsToFix : 0);
+
     public double Dim => Included ? 1 : 0.4;
     public OutputColor Color => OutputColors.Resolve(ColorChoice, Analysis);
     public string Label => string.Join("・", new[]
     {
         Analysis.PaperLabel ?? "サイズ不明",
-        Color switch { OutputColor.Color => "カラー", OutputColor.Gray => "グレー", _ => "白黒" },
+        Color switch { OutputColor.Color => "カラー", OutputColor.Gray => "モノクロ", _ => "白黒" },
         Analysis.IsBlank ? "白紙" : null,
     }.OfType<string>());
 
@@ -36,10 +39,10 @@ public sealed partial class PageItem : ObservableObject, IDisposable
         => (_file, Dpi, Analysis, ColorChoice, Corrections, Included) = (file, dpi, analysis, color, c, included);
 
     /// <summary>届いた画像を一時フォルダーに置き、傾きやサイズを調べる。</summary>
-    public static PageItem Create(ScannedPage page, ScanSettings s, Corrections c, bool skipBlank, string tempDir)
+    public static PageItem Create(ScannedPage page, ScanSettings s, Corrections c, bool skipBlank, string tempDir, string? frontLabel = null)
     {
         using var bmp = PageRenderer.Decode(page.Data);
-        var analysis = PageAnalyzer.Analyze(bmp, page.Dpi, s.Paper, page.FromFeeder);
+        var analysis = PageAnalyzer.Analyze(bmp, page.Dpi, s.Paper, page.FromFeeder, s.StandardSizes, page.IsBack ? frontLabel : null);
         var file = Path.Combine(tempDir, Guid.NewGuid().ToString("N"));
         File.WriteAllBytes(file, page.Data);
         var item = new PageItem(file, page.Dpi, analysis, s.Color, c, !(skipBlank && analysis.IsBlank));
@@ -52,7 +55,7 @@ public sealed partial class PageItem : ObservableObject, IDisposable
     private Bitmap MakeThumbnail(SKBitmap original)
     {
         using var small = PageRenderer.Shrink(original, 520);
-        using var r = PageRenderer.Render(small, Dpi * (double)small.Width / original.Width, Analysis, Corrections, Color, Turns);
+        using var r = PageRenderer.Render(small, Dpi * (double)small.Width / original.Width, Analysis, Corrections, Color, AllTurns);
         return r.ToAvalonia();
     }
 
@@ -64,7 +67,7 @@ public sealed partial class PageItem : ObservableObject, IDisposable
 
     public ExportPage ToExport()
     {
-        var (c, turns) = (Corrections, Turns);
+        var (c, turns) = (Corrections, AllTurns);
         return new ExportPage(() => { using var o = LoadOriginal(); return PageRenderer.Render(o, Dpi, Analysis, c, Color, turns); }, Dpi, Color);
     }
 

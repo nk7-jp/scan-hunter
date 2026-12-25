@@ -16,6 +16,8 @@ public sealed record AppSettings
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "スキャン");
     public string NameTemplate { get; init; } = PageExporter.DefaultNameTemplate;
     public bool SkipBlankPages { get; init; } = true;
+    public bool OpenFolderAfterSave { get; init; } = true;
+    public bool AskOnStart { get; init; } = true;
     public ScanSettings Scan { get; init; } = new();
     public Corrections Corrections { get; init; } = new();
     public IReadOnlyList<Preset> Presets { get; init; } = DefaultPresets;
