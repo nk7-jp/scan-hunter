@@ -26,11 +26,10 @@ public static class PageExporter
 
     private static string SavePdf(IReadOnlyList<ExportPage> pages, string folder, string name, IProgress<int>? progress, CancellationToken ct)
     {
-        // 途中で失敗しても壊れたPDFを残さないよう、別名で書いてから名前を付ける
-        var tmp = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
+        var tmp = TempFile();
         try
         {
-            // SKFileWStream は、ファイルを作れなくても例外を出さず、書くときにアプリごと落ちる
+            // SKFileWStream は、書けなくなっても例外を出さず、続きを書くときにアプリごと落ちる
             using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write))
             using (var doc = SKDocument.CreatePdf(stream, new SKDocumentPdfMetadata { Creator = "Scan Hunter", Creation = DateTime.Now, RasterDpi = 300, EncodingQuality = 101 }))
             {
@@ -66,9 +65,13 @@ public static class PageExporter
             using var bmp = pages[i].Render();
             using var data = format == FileFormat.Png ? EncodePng(bmp, pages[i].Color) : EncodeJpeg(bmp, pages[i].Color);
             var bytes = format == FileFormat.Png ? ImageDpi.SetPng(data.ToArray(), pages[i].Dpi) : ImageDpi.SetJpeg(data.ToArray(), pages[i].Dpi);
-            var tmp = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
-            File.WriteAllBytes(tmp, bytes);
-            files.Add(MoveToFree(tmp, folder, pages.Count == 1 ? name : $"{name}_{i + 1:000}", ext));
+            var tmp = TempFile();
+            try
+            {
+                File.WriteAllBytes(tmp, bytes);
+                files.Add(MoveToFree(tmp, folder, pages.Count == 1 ? name : $"{name}_{i + 1:000}", ext));
+            }
+            finally { if (File.Exists(tmp)) File.Delete(tmp); }
             progress?.Report(i + 1);
         }
         return files;
@@ -102,6 +105,12 @@ public static class PageExporter
         return pix.Encode(new SKPngEncoderOptions(SKPngEncoderFilterFlags.AllFilters, 6))
                ?? throw new InvalidOperationException("画像を保存できませんでした。");
     }
+
+    /// <summary>
+    /// 書きかけのファイルは、保存先ではなく一時フォルダーに置く。保存先が OneDrive などの同期フォルダーだと、
+    /// 書いている途中で同期が始まって、続きを書けなくなることがある。
+    /// </summary>
+    private static string TempFile() => Path.Combine(Path.GetTempPath(), $"ScanHunter-{Guid.NewGuid():N}.tmp");
 
     private static string MoveToFree(string tmp, string folder, string name, string ext)
     {
