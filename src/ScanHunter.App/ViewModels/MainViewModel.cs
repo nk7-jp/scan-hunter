@@ -26,14 +26,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private const int PreviewSide = 2400;
 
     private readonly SettingsStore _store;
+    private readonly Updater? _updater;
     private readonly string _temp = Directory.CreateTempSubdirectory("ScanHunter-").FullName;
     private ScannerInfo? _info;
     private CancellationTokenSource? _scan;
     private bool _loading;
 
-    public MainViewModel(SettingsStore store)
+    public MainViewModel(SettingsStore store, Updater? updater = null)
     {
         _store = store;
+        _updater = updater;
         _loading = true; // 読み込みの途中で、初期値を設定ファイルに書かないように
         var s = store.Load();
         Host = s.ScannerHost; SaveFolder = s.SaveFolder; NameTemplate = s.NameTemplate; SkipBlankPages = s.SkipBlankPages;

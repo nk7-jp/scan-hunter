@@ -10,7 +10,9 @@ Canon GX7130 用のスキャンアプリ。Windows と Mac の両方で、同じ
 
 ## 入手
 
-[Actions](https://github.com/nk7-jp/scan-hunter/actions) の最新の「ビルド」から、`ScanHunter-Windows` か `ScanHunter-Mac` をダウンロードする（`v` で始まるタグを付けると Releases にも出る）。
+[最新の Release](https://github.com/nk7-jp/scan-hunter/releases/latest) から、`ScanHunter.exe`（Windows）か `ScanHunter-Mac.zip`（Mac）をダウンロードする。
+
+2回目からはダウンロードしなくてよい。新しい版が出ると画面の右下に「更新」ボタンが出て、押すと自分で入れ替わって開き直す。
 
 - **Windows（11、x64）**: `ScanHunter.exe` をそのまま開く。署名していないので、初回は「WindowsによってPCが保護されました」と出る。「詳細情報」→「実行」で開ける。「スマート アプリ コントロール」がオンの PC では、署名のないアプリは開けない（アプリごとの許可もできない）
 - **Mac（Apple シリコン、macOS 14 以降）**: zip を開いて「Scan Hunter」をアプリケーションに入れる。公証していないので初回は止められる。システム設定 › プライバシーとセキュリティ で「このまま開く」を押す。ローカルネットワークの許可を求められたら許可する
@@ -40,6 +42,8 @@ dotnet run --project src/ScanHunter.App   # 起動
 dotnet test                               # テスト（実機は不要。疑似スキャナーを使う）
 packaging/build-mac.sh                    # Mac 版の .app を artifacts/ に作る
 ```
+
+新しい版を出すには、`ScanHunter.App.csproj` の `Version` を上げ、同じ番号のタグ（例: `v0.1.3`）を付けて push する。GitHub Actions がビルドして Releases に置く。アプリは起動時と6時間ごとに最新の Release を確かめ、SHA-256 が合ったときだけ入れ替える。画面を出さずに更新するには `ScanHunter --update`。
 
 | 場所 | 内容 |
 | --- | --- |

@@ -145,6 +145,15 @@
                 <Button Content="診断情報をコピー" Click="CopyDiagnostics" />
               </StackPanel>
             </StackPanel>
+
+            <Border Height="1" Background="{DynamicResource Line}" />
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding VersionText}" />
+                <TextBlock Classes="sub" Text="{Binding UpdateStatus}" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="1" Content="更新を確認" Command="{Binding CheckUpdateCommand}" VerticalAlignment="Center" />
+            </Grid>
           </StackPanel>
         </ScrollViewer>
       </DockPanel>
@@ -153,6 +162,9 @@
     <!-- 下: 知らせ -->
     <Border DockPanel.Dock="Bottom" Padding="12,7" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
       <DockPanel MinHeight="28">
+        <Button x:Name="UpdateButton" DockPanel.Dock="Right" Classes="accent" Margin="8,0,0,0" Content="{Binding UpdateLabel}" Click="UpdateNow"
+                IsEnabled="{Binding !IsUpdating}" IsVisible="{Binding UpdateLabel, Converter={x:Static ObjectConverters.IsNotNull}}"
+                ToolTip.Tip="新しい版に入れ替えて、開き直します" />
         <Button DockPanel.Dock="Right" Content="保存先を開く" Click="OpenSaved" IsVisible="{Binding LastSaved, Converter={x:Static ObjectConverters.IsNotNull}}" />
         <TextBlock DockPanel.Dock="Right" Text="{Binding PageSummary}" Classes="sub" VerticalAlignment="Center" Margin="10,0" />
         <TextBlock Text="{Binding Message}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Message}" />

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -136,6 +137,32 @@ public sealed class AppTests : IDisposable
         Assert.False(vm.IsConnected);
         Assert.True(vm.FindCommand.CanExecute(null));
         Assert.Contains("IPアドレスを入れてください", vm.ScannerStatus);
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task 新しい版があれば更新ボタンを出す() => Session.Dispatch<bool>(async () =>
+    {
+        using var http = new System.Net.HttpListener();
+        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        l.Start(); var root = $"http://127.0.0.1:{((System.Net.IPEndPoint)l.LocalEndpoint).Port}/"; l.Stop();
+        http.Prefixes.Add(root);
+        http.Start();
+        using var vm = new MainViewModel(Store, new Updater(new Uri(root), new Version(0, 1, 2), null, "a"));
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 860 };
+        window.Show();
+        var button = window.FindControl<Avalonia.Controls.Button>("UpdateButton")!;
+        Assert.False(button.IsVisible);
+        var check = vm.CheckUpdateCommand.ExecuteAsync(null);
+        var c = await http.GetContextAsync();
+        c.Response.Close(System.Text.Encoding.UTF8.GetBytes(
+            """{"tag_name":"v0.1.3","assets":[{"name":"a","digest":"sha256:00","browser_download_url":"https://example.com/a"}]}"""), true);
+        await check;
+        Assert.Equal((true, "0.1.3 に更新"), (button.IsVisible, vm.UpdateLabel));
+        Shot(window, "4_update.png");
+        Assert.False(await vm.DownloadUpdateAsync()); // 開発中の起動では入れ替えない
+        Assert.NotEqual("", vm.Message);
+        window.DataContext = null;
         return true;
     }, CancellationToken.None);
 

@@ -15,10 +15,11 @@ public class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var vm = new MainViewModel(SettingsStore.Default());
+            var vm = new MainViewModel(SettingsStore.Default(), Updater.Default());
             desktop.MainWindow = new MainWindow { DataContext = vm };
             desktop.Exit += (_, _) => vm.Dispose();
             _ = vm.ConnectOnStartAsync();
+            _ = vm.WatchUpdatesAsync();
         }
         base.OnFrameworkInitializationCompleted();
     }

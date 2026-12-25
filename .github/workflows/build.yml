@@ -18,6 +18,9 @@ jobs:
         with: { dotnet-version: 10.0.x }
       - run: dotnet test
       - run: dotnet publish src/ScanHunter.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish
+      # 古い版（0.0.1）が、上でできた版に自分で入れ替わることを確かめる
+      - run: dotnet publish src/ScanHunter.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -p:Version=0.0.1 -p:UpdateFeed=http://127.0.0.1:8123/latest.json -o old
+      - run: python packaging/test-update.py old/ScanHunter.exe publish/ScanHunter.exe
       - uses: actions/upload-artifact@v4
         with: { name: ScanHunter-Windows, path: publish/ScanHunter.exe, if-no-files-found: error }
   mac:
@@ -30,6 +33,9 @@ jobs:
       - run: packaging/build-mac.sh artifacts
       # 実行権限を残すため、.app は先に zip にする
       - run: ditto -c -k --keepParent "artifacts/Scan Hunter.app" ScanHunter-Mac.zip
+      # 古い版（0.0.1）が、上でできた版に自分で入れ替わることを確かめる
+      - run: packaging/build-mac.sh old -p:Version=0.0.1 -p:UpdateFeed=http://127.0.0.1:8123/latest.json
+      - run: python3 packaging/test-update.py "old/Scan Hunter.app" ScanHunter-Mac.zip "artifacts/Scan Hunter.app"
       - uses: actions/upload-artifact@v4
         with: { name: ScanHunter-Mac, path: ScanHunter-Mac.zip, if-no-files-found: error }
   release:
@@ -39,6 +45,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+      # タグとアプリの版が違うと、更新の案内が出続ける
+      - run: grep -q "<Version>${GITHUB_REF_NAME#v}</Version>" src/ScanHunter.App/ScanHunter.App.csproj
       - uses: actions/download-artifact@v4
         with: { merge-multiple: true }
       - run: gh release create "$TAG" ScanHunter.exe ScanHunter-Mac.zip --repo "$REPO" --title "$TAG" --generate-notes
