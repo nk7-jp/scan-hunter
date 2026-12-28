@@ -5,6 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 [ "$(id -u)" = 0 ] || { echo "sudo を付けて実行してください: sudo $0"; exit 1; }
+lan=${WEBSCAN_LAN:-10.0.0.0/24}   # 開いてよい範囲（家の中）
 unit=/etc/systemd/system/nk7-webscan.service
 
 if [ "${1:-}" = --remove ]; then
@@ -12,6 +13,7 @@ if [ "${1:-}" = --remove ]; then
   rm -f "$unit"
   rm -rf /opt/nk7-webscan
   systemctl daemon-reload
+  if command -v ufw >/dev/null; then ufw delete allow from "$lan" to any port 8090 proto tcp >/dev/null 2>&1 || true; fi
   echo "外しました。スキャンしたファイルは /var/lib/nk7-webscan に残っています。"
   exit
 fi
@@ -31,6 +33,10 @@ install -m 644 nk7-webscan.service "$unit"
 systemctl daemon-reload
 systemctl enable nk7-webscan
 systemctl restart nk7-webscan
+# ファイアウォールが動いていれば、家の中からだけ通す
+if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
+  ufw allow from "$lan" to any port 8090 proto tcp comment webscan
+fi
 
 for _ in $(seq 20); do
   if curl -fsS --max-time 2 http://127.0.0.1:8090/api/options >/dev/null 2>&1; then
