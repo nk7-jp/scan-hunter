@@ -32,6 +32,10 @@ public sealed record ScanStage(string Doing, string Done);
 
 public sealed record ScannedPage(byte[] Data, string ContentType, int Dpi, bool IsBack, bool FromFeeder);
 
+/// <param name="Busy">ほかのスキャンや印刷で使っている</param>
+/// <param name="FeederLoaded">ADF に原稿がある</param>
+public sealed record ScannerStatus(bool Busy, bool FeederLoaded);
+
 /// <summary>LAN 経由の標準方式 eSCL でスキャンする。メーカーのドライバーは要らない。</summary>
 public sealed class ScannerClient(Uri baseUri)
 {
@@ -94,6 +98,12 @@ public sealed class ScannerClient(Uri baseUri)
         return new ScannerInfo(
             caps.MakeAndModel ?? BaseUri.Host,
             Convert(caps.PlatenCaps), Convert(caps.AdfSimplexCaps), Convert(caps.AdfDuplexCaps));
+    }
+
+    public async Task<ScannerStatus> GetStatusAsync(CancellationToken ct = default)
+    {
+        var s = await Guard(() => NewClient(ct).GetStatus(), ct);
+        return new ScannerStatus(s.State == EsclScannerState.Processing, s.AdfState == EsclAdfState.ScannerAdfLoaded);
     }
 
     private static SourceCaps? Convert(EsclInputCaps? c)

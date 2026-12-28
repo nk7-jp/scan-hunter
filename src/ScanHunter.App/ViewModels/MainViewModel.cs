@@ -4,6 +4,7 @@ using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ScanHunter.App.Services;
+using ScanHunter.Core;
 using ScanHunter.Core.Export;
 using ScanHunter.Core.Imaging;
 using ScanHunter.Core.Scanning;

@@ -1,13 +1,12 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ScanHunter.Core;
 using ScanHunter.Core.Export;
 using ScanHunter.Core.Imaging;
 using ScanHunter.Core.Scanning;
 
 namespace ScanHunter.App.Services;
-
-public sealed record Preset(string Name, ScanSettings Scan, Corrections Corrections);
 
 /// <summary>ウィンドウの場所（画面のピクセル。左や上の画面では負になる）と大きさ。最大化していても、戻したときの値を持つ。</summary>
 public sealed record WindowPlace(int X, int Y, double Width, double Height, bool Maximized);
@@ -26,16 +25,7 @@ public sealed record AppSettings
     public bool AskOnStart { get; init; } = true;
     public ScanSettings Scan { get; init; } = new();
     public Corrections Corrections { get; init; } = new();
-    public IReadOnlyList<Preset> Presets { get; init; } = DefaultPresets;
-
-    private static readonly IReadOnlyList<Preset> DefaultPresets =
-    [
-        new("書類 両面", new ScanSettings(), new Corrections()),
-        new("書類 片面", new ScanSettings { Duplex = false }, new Corrections()),
-        new("レシート", new ScanSettings { PaperId = "receipt", Source = PaperSource.Platen, Duplex = false }, new Corrections()),
-        new("写真", new ScanSettings { Source = PaperSource.Platen, Duplex = false, Color = ColorChoice.Color, Format = FileFormat.Jpeg },
-            Corrections.None with { Crop = true }),
-    ];
+    public IReadOnlyList<Preset> Presets { get; init; } = Preset.Defaults;
 }
 
 public sealed class SettingsStore(string path)
