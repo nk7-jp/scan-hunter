@@ -46,6 +46,21 @@ Canon GX7130 用のスキャンアプリ。Windows と Mac の両方で、同じ
 | 色 | ページごとに、色が使われていればカラー、なければモノクロ |
 | 白紙 | 保存から外す。ページ一覧のチェックを付ければ戻せる |
 
+## webscan（ブラウザから使う）
+
+家のサーバーで動かし、PC やスマホのブラウザからスキャンする。画面の流れ・設定・補正はアプリと同じ（補正と通信は `ScanHunter.Core` を共用）。
+
+- 書類は1つだけで、どの端末で開いても同じものが見える。スマホでスキャンして、PC で仕上げて保存できる
+- 保存したファイルはサーバーに残り、「保存したスキャン」から開く・ダウンロードする・消すができる
+- ログインはないので、家の中だけで使う。サービスの設定で、家の中のアドレス以外からの接続を断っている
+
+```sh
+WEBSCAN_SCANNER=10.0.0.3 dotnet run --project src/ScanHunter.Web   # 手元で起動（http://localhost:8090/）
+packaging/server/build.sh                                         # サーバーに入れる一式を作る
+```
+
+できた `artifacts/nk7-webscan.tar.gz` をサーバーで広げ、中の `sudo ./setup.sh` で入れる（更新も同じ。`--remove` で外す）。データは `/var/lib/nk7-webscan`、保存したファイルはその中の `scans`。
+
 ## 開発
 
 [.NET 10 SDK](https://dotnet.microsoft.com/download) が要る。
@@ -62,6 +77,7 @@ packaging/build-mac.sh                    # Mac 版の .app を artifacts/ に�
 | --- | --- |
 | `src/ScanHunter.Core` | スキャナーとの通信、補正、保存。画面には依存しない |
 | `src/ScanHunter.App` | 画面（Avalonia） |
+| `src/ScanHunter.Web` | webscan（ASP.NET Core） |
 | `tools/orientation` | 向きの判定データの作り方 |
 | `tests/ScanHunter.Tests` | GX7130 の応答をまねた疑似スキャナーでのテスト |
 

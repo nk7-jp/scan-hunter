@@ -1,0 +1,38 @@
+[Unit]
+Description=webscan（ブラウザからスキャン）
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nk7-webscan
+ExecStart=/opt/nk7-webscan/webscan
+Environment=WEBSCAN_SCANNER=10.0.0.3
+Environment=WEBSCAN_HOSTS=nk7-home,nk7-home.local
+Environment=WEBSCAN_DATA=/var/lib/nk7-webscan
+Environment=TMPDIR=/var/lib/nk7-webscan/tmp
+Environment=TZ=Asia/Tokyo
+Environment=DOTNET_gcServer=0
+Environment=DOTNET_EnableDiagnostics=0
+StateDirectory=nk7-webscan nk7-webscan/tmp
+Restart=on-failure
+RestartSec=5
+# 600dpi の画像を扱うのでメモリを使う。サーバーのほかの仕事を止めないよう上限を付ける
+MemoryMax=5G
+Nice=5
+# 家の中からだけ使う
+IPAddressDeny=any
+IPAddressAllow=localhost 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

@@ -26,6 +26,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\ScanHunter.Core\ScanHunter.Core.csproj" />
     <ProjectReference Include="..\..\src\ScanHunter.App\ScanHunter.App.csproj" />
+    <ProjectReference Include="..\..\src\ScanHunter.Web\ScanHunter.Web.csproj" />
   </ItemGroup>
 
 </Project>
