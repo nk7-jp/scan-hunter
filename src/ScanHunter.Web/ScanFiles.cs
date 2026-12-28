@@ -14,8 +14,10 @@ public sealed class ScanFiles(string folder)
         [".pdf"] = "application/pdf", [".jpg"] = "image/jpeg", [".png"] = "image/png",
     };
 
-    public IReadOnlyList<ScanFile> List() => new DirectoryInfo(folder).EnumerateFiles()
-        .Where(f => !f.Name.StartsWith('.') && Types.ContainsKey(f.Extension) && f.LinkTarget == null)
+    private IEnumerable<FileInfo> Scans() => new DirectoryInfo(folder).EnumerateFiles()
+        .Where(f => !f.Name.StartsWith('.') && Types.ContainsKey(f.Extension) && f.LinkTarget == null);
+
+    public IReadOnlyList<ScanFile> List() => Scans()
         .OrderByDescending(f => f.LastWriteTimeUtc).ThenBy(f => f.Name, StringComparer.Ordinal).Take(MaxShown)
         .Select(f => new ScanFile(f.Name, f.Length, f.LastWriteTimeUtc)).ToList();
 
@@ -30,6 +32,16 @@ public sealed class ScanFiles(string folder)
 
     public void Delete(string name) => File.Delete(Find(name).Path);
 
+    /// <summary>保存してから days 日を過ぎたものを消す。</summary>
+    /// <returns>消した数</returns>
+    public int DeleteOlderThan(int days, DateTimeOffset now)
+    {
+        if (days <= 0) return 0;
+        var old = Scans().Where(f => f.LastWriteTimeUtc < now.UtcDateTime.AddDays(-days)).ToList();
+        foreach (var f in old) f.Delete();
+        return old.Count;
+    }
+
     /// <summary>まとめてダウンロードする zip を、溜めずにそのまま流す。</summary>
     public async Task ZipAsync(IReadOnlyList<string> names, Stream to, CancellationToken ct)
     {
@@ -41,6 +53,25 @@ public sealed class ScanFiles(string folder)
             await using var w = await entry.OpenAsync(ct);
             await using var r = File.OpenRead(path);
             await r.CopyToAsync(w, ct);
+        }
+    }
+}
+
+/// <summary>残す日数を過ぎたスキャンを、1時間ごとに消す。</summary>
+public sealed class ScanSweeper(Desk desk, ScanFiles files, ILogger<ScanSweeper> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        // 始めの1時間は待つ。日数を変えた直後や更新した直後に、すぐ消えないようにする
+        using var timer = new PeriodicTimer(TimeSpan.FromHours(1));
+        while (await timer.WaitForNextTickAsync(ct))
+        {
+            try
+            {
+                var n = files.DeleteOlderThan(desk.KeepDays, DateTimeOffset.UtcNow);
+                if (n > 0) log.LogInformation("古いスキャンを{Count}個消しました", n);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.LogWarning(e, "古いスキャンを消せませんでした"); }
         }
     }
 }

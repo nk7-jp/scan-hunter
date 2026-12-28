@@ -40,6 +40,10 @@ public sealed record DeskState
     public IReadOnlyList<Preset> Presets { get; init; } = Preset.Defaults;
     public IReadOnlyList<DeskPage> Pages { get; init; } = [];
     public bool Saved { get; init; } = true;
+    /// <summary>保存したファイルをサーバーに残す日数。0 なら自動では消さない</summary>
+    public int KeepDays { get; init; } = 7;
+    /// <summary>保存したら、押した端末にもダウンロードする</summary>
+    public bool DownloadOnSave { get; init; } = true;
 }
 
 /// <summary>スキャンの進み具合の1行</summary>

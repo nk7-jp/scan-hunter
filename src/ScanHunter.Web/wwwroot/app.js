@@ -147,7 +147,10 @@ function drawSettings() {
   const res = S.scanner.resolutions, list = [...new Set([...(res ? (s.source === 'Feeder' ? res.feeder : res.platen) ?? [] : [75, 100, 150, 200, 300, 600, 1200]), s.dpi])].sort((a, b) => a - b);
   once('dpi', [list, s.dpi], () => { $('#dpi').replaceChildren(...list.map(d => new Option(`${d} dpi`, d))); $('#dpi').value = s.dpi; });
   if (document.activeElement !== $('#name')) $('#name').value = S.nameTemplate;
-  $('#skipBlank').checked = S.skipBlankPages;
+  $('#skipBlank').checked = S.skipBlankPages; $('#download').checked = S.downloadOnSave;
+  const days = [...new Set([1, 3, 7, 14, 30, 90, S.keepDays])].filter(d => d > 0).sort((a, b) => a - b);
+  once('keep', S.keepDays, () => { $('#keep').replaceChildren(...days.map(d => new Option(`${d}日`, d)), new Option('自動では消さない', 0)); $('#keep').value = S.keepDays; });
+  $('#keepHint').textContent = S.keepDays ? `保存から${S.keepDays}日を過ぎると、サーバーから自動で消えます。消えたファイルは戻せません。` : '';
 }
 
 const Sliders = [['whiten', '地色を白くする', 0], ['bleedThrough', '裏写りを消す', 0], ['textDarken', '文字を濃くする', 0], ['brightness', '明るさ', -100], ['contrast', 'コントラスト', -100]];
@@ -427,7 +430,15 @@ const sendName = () => $('#name').value !== S.nameTemplate ? call('PUT', 'output
 $('#name').onchange = sendName;
 $('#on').onchange = e => call('PUT', 'corrections/on', { on: e.target.checked });
 $('#scan').onclick = scan;
-$('#save').onclick = async () => { if (await sendName()) call('POST', 'save'); };
+$('#save').onclick = async () => {
+  if (!await sendName()) return;
+  const r = await call('POST', 'save');
+  // 何個もあるときは zip にまとめる（続けて何度もダウンロードすると、ブラウザが止めることがある）
+  if (r?.files?.length && S.downloadOnSave) download(r.files.length === 1 ? fileUrl(r.files[0]) + '?download=true' : zipUrl(r.files));
+};
+const download = href => { const a = el('a', { href, download: '' }); document.body.append(a); a.click(); a.remove(); };
+$('#download').onchange = e => call('PUT', 'output', { downloadOnSave: e.target.checked });
+$('#keep').onchange = e => call('PUT', 'output', { keepDays: +e.target.value });
 $('#clear').onclick = clear;
 $('#check').onclick = () => call('POST', 'scanner/check');
 $('#addPreset').onclick = async () => {

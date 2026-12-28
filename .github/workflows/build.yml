@@ -38,6 +38,20 @@ jobs:
       - run: python3 packaging/test-update.py "old/Scan Hunter.app" ScanHunter-Mac.zip "artifacts/Scan Hunter.app"
       - uses: actions/upload-artifact@v7
         with: { name: ScanHunter-Mac, path: ScanHunter-Mac.zip, if-no-files-found: error }
+  webscan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: 10.0.x }
+      - run: packaging/server/build.sh
+      # サーバーに入れるものが、そのまま立ち上がることを確かめる
+      - run: |
+          WEBSCAN_DATA=$(mktemp -d) artifacts/nk7-webscan/app/webscan &
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8090/api/looks -o looks.jpg
+          file looks.jpg | grep JPEG
+      - uses: actions/upload-artifact@v7
+        with: { name: webscan, path: artifacts/nk7-webscan.tar.gz, if-no-files-found: error }
   # main に入った版の Release がまだなければ公開する。使っているアプリはこれを見て更新を知らせる。
   # Mac の実行環境は順番待ちが長いことがあるので、Windows 版だけ先に公開し、Mac 版はできしだい足す
   release-windows:
@@ -82,3 +96,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-windows.outputs.tag }}
+  # webscan の版は別に数える。アプリは「最新の Release」を見て更新するので、こちらは最新にしない
+  release-webscan:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: webscan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: webscan, path: dist }
+      - run: |
+          tag="webscan-v$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' src/ScanHunter.Web/ScanHunter.Web.csproj)"
+          if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' | grep -xF "$tag"; then
+            echo "$tag は公開済み"
+          else
+            gh release create "$tag" dist/nk7-webscan.tar.gz --target "$GITHUB_SHA" --title "$tag" --notes "サーバーで動かす webscan。入れ方は README を参照。" --latest=false
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}

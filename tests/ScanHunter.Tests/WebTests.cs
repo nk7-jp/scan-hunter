@@ -179,6 +179,29 @@ public sealed class WebTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task 残す日数を過ぎたスキャンだけを消す()
+    {
+        var now = DateTimeOffset.UtcNow;
+        void Put(string name, double daysAgo)
+        {
+            var path = Path.Combine(_data, "scans", name);
+            File.WriteAllText(path, "x");
+            File.SetLastWriteTimeUtc(path, now.UtcDateTime.AddDays(-daysAgo));
+        }
+        Put("old.pdf", 7.1); Put("new.pdf", 6.9); Put("memo.txt", 100);
+        var files = _app.Services.GetRequiredService<ScanFiles>();
+        Assert.Equal(0, files.DeleteOlderThan(0, now));
+        Assert.Equal(1, files.DeleteOlderThan(7, now));
+        Assert.Equal(["memo.txt", "new.pdf"], Directory.GetFiles(Path.Combine(_data, "scans")).Select(Path.GetFileName).Order());
+
+        (await _http.PutAsJsonAsync("output", new { keepDays = 30, downloadOnSave = false })).EnsureSuccessStatusCode();
+        var s = await StateAsync();
+        Assert.Equal(30, s.GetProperty("keepDays").GetInt32());
+        Assert.False(s.GetProperty("downloadOnSave").GetBoolean());
+        Assert.True(s.GetProperty("skipBlankPages").GetBoolean());
+    }
+
+    [Fact]
     public async Task よそのサイトからの操作は断る()
     {
         using var plain = new HttpClient { BaseAddress = _http.BaseAddress };

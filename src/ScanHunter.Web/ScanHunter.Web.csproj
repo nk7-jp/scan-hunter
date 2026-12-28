@@ -6,7 +6,7 @@
     <AssemblyName>webscan</AssemblyName>
     <RootNamespace>ScanHunter.Web</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <!-- 画面のファイルは、いつも本体の隣から読む -->
