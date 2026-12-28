@@ -20,7 +20,7 @@ fi
 
 [ -x app/webscan ] || { echo "app/webscan がありません。build.sh で作ったフォルダーで実行してください。"; exit 1; }
 # 画像の部品（SkiaSharp）が使う
-ldconfig -p | grep -q libfontconfig.so.1 || apt-get install -y libfontconfig1
+grep -q libfontconfig.so.1 <<<"$(ldconfig -p)" || apt-get install -y libfontconfig1
 id nk7-webscan >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin nk7-webscan
 rm -rf /opt/nk7-webscan.new
 cp -r app /opt/nk7-webscan.new
@@ -34,7 +34,7 @@ systemctl daemon-reload
 systemctl enable nk7-webscan
 systemctl restart nk7-webscan
 # ファイアウォールが動いていれば、家の中からだけ通す
-if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
+if command -v ufw >/dev/null && grep -q '^Status: active' <<<"$(LANG=C ufw status)"; then
   ufw allow from "$lan" to any port 8090 proto tcp comment webscan
 fi
 
