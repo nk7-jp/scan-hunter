@@ -51,7 +51,8 @@ Canon GX7130 用のスキャンアプリ。Windows と Mac の両方で、同じ
 家のサーバーで動かし、PC やスマホのブラウザからスキャンする。画面の流れ・設定・補正はアプリと同じ（補正と通信は `ScanHunter.Core` を共用）。
 
 - 書類は1つだけで、どの端末で開いても同じものが見える。スマホでスキャンして、PC で仕上げて保存できる
-- 保存したファイルはサーバーに残り、「保存したスキャン」から開く・ダウンロードする・消すができる
+- 保存したファイルはサーバーに残り、「保存したスキャン」から開く・ダウンロードする・消すができる。保存を押した端末にも同時にダウンロードする（切れる）
+- サーバーのファイルは、保存から7日を過ぎると自動で消える。期間は「保存したスキャン」で変えられる（消さない設定もある）
 - ログインはないので、家の中だけで使う。サービスの設定で、家の中のアドレス以外からの接続を断っている
 
 ```sh
@@ -59,7 +60,13 @@ WEBSCAN_SCANNER=10.0.0.3 dotnet run --project src/ScanHunter.Web   # 手元で�
 packaging/server/build.sh                                         # サーバーに入れる一式を作る
 ```
 
-できた `artifacts/nk7-webscan.tar.gz` をサーバーで広げ、中の `sudo ./setup.sh` で入れる（更新も同じ。`--remove` で外す）。データは `/var/lib/nk7-webscan`、保存したファイルはその中の `scans`。
+サーバーに入れるときと更新するときは、サーバーで次を実行する（`0.2.0` は入れたい版。`ScanHunter.Web.csproj` の `Version` を上げて main にマージすると、GitHub Actions が Releases に置く）。
+
+```sh
+mkdir -p ~/webscan-setup && curl -fL https://github.com/nk7-jp/scan-hunter/releases/download/webscan-v0.2.0/nk7-webscan.tar.gz | tar -xz --recursive-unlink -C ~/webscan-setup && sudo ~/webscan-setup/nk7-webscan/setup.sh
+```
+
+`setup.sh --remove` で外す。データは `/var/lib/nk7-webscan`、保存したファイルはその中の `scans`。
 
 ## 開発
 

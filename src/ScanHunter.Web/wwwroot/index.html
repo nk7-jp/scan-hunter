@@ -78,7 +78,7 @@
       </section>
       <section class="step" data-step="4">
         <button class="top"><b class="no">4</b><span><strong>保存</strong><small></small></span></button>
-        <div class="body"><div id="format" class="opts"></div></div>
+        <div class="body"><div id="format" class="opts"></div><label class="check"><input type="checkbox" id="download">保存したら、この端末にもダウンロード</label></div>
       </section>
       <p id="scanner"><i></i><span></span><button id="check" class="plain">確かめる</button></p>
     </div>
@@ -89,7 +89,7 @@
   </aside>
 </main>
 <dialog id="ask"><h2></h2><div id="askBody"></div><div class="buttons"></div></dialog>
-<dialog id="files"><h2>保存したスキャン</h2><div id="fileList"></div><div class="buttons"><button id="zip" class="plain">選んだものをまとめてダウンロード</button><button id="closeFiles" class="main">閉じる</button></div></dialog>
+<dialog id="files"><h2>保存したスキャン</h2><label id="keepRow">サーバーに残す期間 <select id="keep"></select></label><p id="keepHint" class="hint"></p><div id="fileList"></div><div class="buttons"><button id="zip" class="plain">選んだものをまとめてダウンロード</button><button id="closeFiles" class="main">閉じる</button></div></dialog>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <g id="i-sheet"><rect x="5" y="2.5" width="10" height="15" rx="1"/><path stroke-width="1.2" d="M7.5 6.5h5M7.5 10h5M7.5 13.5h5"/></g>
 <symbol id="i-simplex" viewBox="0 0 20 20"><use href="#i-sheet"/></symbol>

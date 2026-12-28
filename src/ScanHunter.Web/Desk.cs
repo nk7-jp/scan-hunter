@@ -132,7 +132,7 @@ public sealed class Desk : IDisposable
                         Feeder = _info.CapsFor(PaperSource.Feeder, _s.Scan.Duplex)?.Resolutions,
                     },
                 },
-                _s.Scan, Summary = _s.Scan.Describe(), _s.Corrections, _s.CorrectionsOn, _s.SkipBlankPages, _s.NameTemplate,
+                _s.Scan, Summary = _s.Scan.Describe(), _s.Corrections, _s.CorrectionsOn, _s.SkipBlankPages, _s.NameTemplate, _s.KeepDays, _s.DownloadOnSave,
                 Presets = _s.Presets.Select(p => new { p.Name, Detail = p.Scan.Describe(), Active = p.Scan == _s.Scan && p.Corrections == _s.Corrections }),
                 Pages = _s.Pages.Select(p => new { p.Id, p.Label, p.Included, p.Turns, p.Corrections, V = ViewKey(p, _s.CorrectionsOn) }),
                 Scanning = _scan != null, Steps = _steps.Select(x => new { x.Text, x.Mark }), Saving = _saving, _s.Saved, Message = _message, LastFiles = _lastFiles,
@@ -293,10 +293,13 @@ public sealed class Desk : IDisposable
 
     public void SetScan(ScanSettings scan) => Change(s => s with { Scan = Clean(scan) });
 
-    public void SetOutput(string? nameTemplate, bool? skipBlank) => Change(s => s with
+    public int KeepDays { get { lock (_lock) return _s.KeepDays; } }
+
+    public void SetOutput(string? nameTemplate, bool? skipBlank, int? keepDays, bool? downloadOnSave) => Change(s => s with
     {
         NameTemplate = nameTemplate is null ? s.NameTemplate : nameTemplate.Length > 100 ? nameTemplate[..100] : nameTemplate,
         SkipBlankPages = skipBlank ?? s.SkipBlankPages,
+        KeepDays = Math.Clamp(keepDays ?? s.KeepDays, 0, 3650), DownloadOnSave = downloadOnSave ?? s.DownloadOnSave,
     });
 
     /// <summary>全部のページと、次のスキャンに使う。</summary>

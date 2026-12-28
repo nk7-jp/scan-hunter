@@ -7,7 +7,7 @@ using ScanHunter.Web;
 await WebApp.Build(args).RunAsync();
 
 public sealed record ScanRequest(bool More);
-public sealed record OutputRequest(string? NameTemplate, bool? SkipBlankPages);
+public sealed record OutputRequest(string? NameTemplate, bool? SkipBlankPages, int? KeepDays, bool? DownloadOnSave);
 public sealed record SwitchRequest(bool On);
 public sealed record PresetRequest(string? Name);
 public sealed record PageRequest(int TurnBy, bool? Included, Corrections? Corrections);
@@ -28,7 +28,7 @@ public static class WebApp
             b.Configuration["WEBSCAN_DATA"] ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "webscan"));
         var hosts = (b.Configuration["WEBSCAN_HOSTS"] ?? "nk7-home,nk7-home.local")
             .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Append("localhost").ToHashSet(StringComparer.OrdinalIgnoreCase);
-        b.Services.AddSingleton(options).AddSingleton<Desk>().AddSingleton(new ScanFiles(options.ScansDir)).AddHostedService<ScannerWatch>();
+        b.Services.AddSingleton(options).AddSingleton<Desk>().AddSingleton(new ScanFiles(options.ScansDir)).AddHostedService<ScannerWatch>().AddHostedService<ScanSweeper>();
         b.Services.ConfigureHttpJsonOptions(o =>
         {
             foreach (var c in Desk.Json.Converters) o.SerializerOptions.Converters.Add(c);
@@ -96,7 +96,7 @@ public static class WebApp
         api.MapPost("scan/stop", (Desk d) => d.StopScan());
         api.MapPost("scanner/check", (Desk d) => d.CheckScannerAsync());
         api.MapPut("scan-settings", (Desk d, ScanSettings s) => d.SetScan(s));
-        api.MapPut("output", (Desk d, OutputRequest r) => d.SetOutput(r.NameTemplate, r.SkipBlankPages));
+        api.MapPut("output", (Desk d, OutputRequest r) => d.SetOutput(r.NameTemplate, r.SkipBlankPages, r.KeepDays, r.DownloadOnSave));
         api.MapPut("corrections", (Desk d, Corrections c) => d.SetCorrections(c));
         api.MapPut("corrections/on", (Desk d, SwitchRequest r) => d.SwitchCorrections(r.On));
 
