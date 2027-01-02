@@ -211,8 +211,8 @@ public static class PageAnalyzer
     private static byte EdgeLevel(byte[] g, int w, int h)
     {
         var v = new List<byte>();
-        for (var y = 0; y < h; y++) { v.Add(g[y * w + w - 2]); }
-        for (var x = 0; x < w; x++) { v.Add(g[(h - 2) * w + x]); }
+        for (var y = 0; y < h; y++) { v.Add(g[y * w + Math.Max(0, w - 2)]); }
+        for (var x = 0; x < w; x++) { v.Add(g[Math.Max(0, h - 2) * w + x]); }
         v.Sort();
         return v[v.Count / 2];
     }

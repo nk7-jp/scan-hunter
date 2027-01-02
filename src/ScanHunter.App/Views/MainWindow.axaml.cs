@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -112,10 +111,7 @@ public partial class MainWindow : Window
     private void OpenSaved(object? sender, RoutedEventArgs e)
     {
         if (Vm?.LastSaved is not { } file) return;
-        var info = OperatingSystem.IsWindows() ? new ProcessStartInfo("explorer.exe", $"/select,\"{file}\"")
-            : OperatingSystem.IsMacOS() ? new ProcessStartInfo("open") { ArgumentList = { "-R", file } }
-            : new ProcessStartInfo("xdg-open") { ArgumentList = { Path.GetDirectoryName(file)! } };
-        try { Process.Start(info); }
+        try { FolderOpener.Reveal(file); }
         catch (System.ComponentModel.Win32Exception) { Vm.Message = file; }
     }
 

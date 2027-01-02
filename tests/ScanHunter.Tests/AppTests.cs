@@ -299,6 +299,20 @@ public sealed class AppTests : IDisposable
     }, CancellationToken.None);
 
     [Fact]
+    public Task おかしなページが届いても_前のページは残る() => Session.Dispatch<bool>(async () =>
+    {
+        using var scanner = new FakeScanner(Document(0), [1, 2, 3]);
+        Store.Save(new AppSettings { ScannerHost = scanner.Host, AskOnStart = false, Scan = new ScanSettings { Dpi = 200 } });
+        using var vm = new MainViewModel(Store);
+        await vm.ConnectOnStartAsync();
+        await vm.ScanCommand.ExecuteAsync(null);
+        Assert.Single(vm.Pages);
+        Assert.Contains("届いた1ページは残っています", vm.Message);
+        Assert.False(vm.IsScanning);
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
     public Task LANにスキャナーがなくても止まらない() => Session.Dispatch<bool>(async () =>
     {
         using var vm = new MainViewModel(Store);
@@ -317,7 +331,7 @@ public sealed class AppTests : IDisposable
         l.Start(); var root = $"http://127.0.0.1:{((System.Net.IPEndPoint)l.LocalEndpoint).Port}/"; l.Stop();
         http.Prefixes.Add(root);
         http.Start();
-        using var vm = new MainViewModel(Store, new Updater(new Uri(root), new Version(0, 1, 2), null, "a"));
+        using var vm = new MainViewModel(Store, new Updater(new Uri(root), new Version(0, 1, 2), null, "a", UpdaterTests.PublicKey));
         var window = new MainWindow { DataContext = vm, Width = 1280, Height = 860 };
         window.Show();
         var button = window.FindControl<Avalonia.Controls.Button>("UpdateButton")!;
@@ -325,7 +339,7 @@ public sealed class AppTests : IDisposable
         var check = vm.CheckUpdateCommand.ExecuteAsync(null);
         var c = await http.GetContextAsync();
         c.Response.Close(System.Text.Encoding.UTF8.GetBytes(
-            $$"""{"version":"0.1.3","sha256":"{{new string('0', 64)}}"}"""), true);
+            UpdaterTests.Manifest("0.1.3", new string('0', 64), "a")), true);
         await check;
         Assert.Equal((true, "0.1.3 に更新"), (button.IsVisible, vm.UpdateLabel));
         Shot(window, "4_update.png");
@@ -341,6 +355,14 @@ public sealed class AppTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, "settings.json"), "{ こわれた");
         Assert.Equal(4, Store.Load().Presets.Count);
         Assert.True(File.Exists(Path.Combine(_dir, "settings.json.broken")));
+    }
+
+    [Fact]
+    public void フォルダーを開くプログラムは場所まで決める()
+    {
+        if (OperatingSystem.IsLinux()) return;
+        Assert.True(Path.IsPathFullyQualified(FolderOpener.Program));
+        Assert.True(File.Exists(FolderOpener.Program));
     }
 
     [Theory]

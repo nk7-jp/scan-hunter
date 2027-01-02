@@ -7,12 +7,25 @@ namespace ScanHunter.App.Services;
 /// <summary>保存先のフォルダーを開く。</summary>
 public static class FolderOpener
 {
+    // プログラムは場所まで指定する
+    internal static string Program => OperatingSystem.IsWindows()
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")
+        : OperatingSystem.IsMacOS() ? "/usr/bin/open" : "xdg-open";
+
+    /// <summary>フォルダーを開いて、このファイルを選んだ状態にする。</summary>
+    public static void Reveal(string file)
+    {
+        var info = OperatingSystem.IsWindows() ? new ProcessStartInfo(Program, $"/select,\"{file}\"")
+            : OperatingSystem.IsMacOS() ? new ProcessStartInfo(Program, ["-R", file])
+            : new ProcessStartInfo(Program, [Path.GetDirectoryName(file)!]);
+        Process.Start(info)?.Dispose();
+    }
+
     /// <summary>まだ開いていなければ開く。Mac の open は、開いているウィンドウがあればそれを使う。</summary>
     public static void OpenIfClosed(string folder)
     {
         if (OperatingSystem.IsWindows() && IsOpenInExplorer(folder)) return;
-        var info = OperatingSystem.IsWindows() ? new ProcessStartInfo("explorer.exe")
-            : new ProcessStartInfo(OperatingSystem.IsMacOS() ? "/usr/bin/open" : "xdg-open");
+        var info = new ProcessStartInfo(Program);
         info.ArgumentList.Add(Path.GetFullPath(folder));
         Process.Start(info)?.Dispose();
     }

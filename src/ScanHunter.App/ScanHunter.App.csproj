@@ -6,8 +6,10 @@
     <Nullable>enable</Nullable>
     <AssemblyName>ScanHunter</AssemblyName>
     <RootNamespace>ScanHunter.App</RootNamespace>
-    <Version>0.1.10</Version>
+    <Version>0.1.11</Version>
     <UpdateFeed Condition="'$(UpdateFeed)' == ''">https://github.com/nk7-jp/scan-hunter/releases/</UpdateFeed>
+    <!-- 更新の情報の署名を確かめる公開鍵（P-256、SPKI の base64）。秘密の鍵は GitHub の Secrets（UPDATE_SIGNING_KEY）にだけある -->
+    <UpdateKey Condition="'$(UpdateKey)' == ''"></UpdateKey>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/icon.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
@@ -15,6 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="UpdateFeed" Value="$(UpdateFeed)" />
+    <AssemblyMetadata Include="UpdateKey" Value="$(UpdateKey)" />
     <AvaloniaResource Include="Assets/icon.png" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
