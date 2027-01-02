@@ -112,6 +112,76 @@ public class ScannerTests
         Assert.Contains("つながりません", e.Message);
     }
 
+    [Theory]
+    [InlineData(2, 1000, 2, "2ページを超えた")]
+    [InlineData(500, 1, 0, "大きすぎる")]
+    public async Task 届きすぎたら止めて_本体にも取り消しを送る(int pages, int kilobytes, int count, string message)
+    {
+        using var f = new FakeScanner(Page(250), Page(200), Page(150));
+        var c = new ScannerClient(ScannerClient.ForHost(f.Host).BaseUri) { MaxPages = pages, MaxTotalBytes = kilobytes * 1000 / 10 };
+        var info = await c.GetInfoAsync();
+        var got = 0;
+        var e = await Assert.ThrowsAsync<ScanException>(async () => { await foreach (var _ in c.ScanAsync(new ScanSettings(), info)) got++; });
+        Assert.Contains(message, e.Message);
+        Assert.Equal(count, got);
+        Assert.True(f.Cancelled);
+    }
+
+    [Theory]
+    [InlineData("1000000000")]
+    [InlineData("1")]
+    public async Task ありえない解像度は使わない(string dpi)
+    {
+        using var f = new FakeScanner(Page(250)) { EditCapabilities = s => System.Text.RegularExpressions.Regex.Replace(s, @"(?<=[XY]Resolution>)\d+", dpi) };
+        Assert.Equal([300], (await ScannerClient.ForHost(f.Host).GetInfoAsync()).AllResolutions);
+    }
+
+    [Theory]
+    [InlineData("<html>")]
+    [InlineData("")]
+    [InlineData("<a/>")]
+    public async Task 読めない応答は日本語で伝える(string body)
+    {
+        using var f = new FakeScanner(Page(250)) { EditCapabilities = _ => body };
+        var e = await Assert.ThrowsAsync<ScanException>(() => ScannerClient.ForHost(f.Host).GetInfoAsync());
+        Assert.Contains("応答を読めませんでした", e.Message);
+    }
+
+    [Fact]
+    public async Task 確かめられない証明書の相手にはつながない()
+    {
+        using var key = System.Security.Cryptography.RSA.Create(2048);
+        using var made = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=scanner", key,
+            System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        // Windows は、鍵をファイルに持つ証明書でないとサーバーに使えない
+        using var cert = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12(
+            made.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pfx), null);
+        using var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        l.Start();
+        var completed = 0;
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                try
+                {
+                    using var c = await l.AcceptTcpClientAsync();
+                    await using var tls = new System.Net.Security.SslStream(c.GetStream());
+                    await tls.AuthenticateAsServerAsync(cert);
+                    if (await tls.ReadAsync(new byte[1]) > 0) Interlocked.Increment(ref completed);
+                }
+                catch (ObjectDisposedException) { return; }
+                catch (System.Net.Sockets.SocketException) { return; }
+                catch (Exception) { } // 相手が断った
+            }
+        });
+        var client = ScannerClient.ForHost($"https://127.0.0.1:{((System.Net.IPEndPoint)l.LocalEndpoint).Port}");
+        Assert.Contains("証明書", (await Assert.ThrowsAsync<ScanException>(() => client.GetInfoAsync())).Message);
+        Assert.Contains("証明書", (await Assert.ThrowsAsync<ScanException>(() => client.GetRawCapabilitiesAsync())).Message);
+        Assert.Equal(0, completed); // 要求は1つも送っていない
+    }
+
     [Fact]
     public void 設定の中身を文字にする() => Assert.Equal("A4・両面・カラー・600dpi・PDF",
         new ScanSettings { PaperId = "a4", Color = ColorChoice.Color }.Describe());

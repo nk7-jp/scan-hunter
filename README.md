@@ -14,6 +14,8 @@ Canon GX7130 用のスキャンアプリ。Windows と Mac の両方で、同じ
 
 2回目からはダウンロードしなくてよい。新しい版が出ると画面の右下に「更新」ボタンが出て、押すと自分で入れ替わって開き直す。
 
+更新の情報には署名が付いていて、署名が合わない版には入れ替わらない（0.1.11 から）。
+
 - **Windows（11、x64）**: `ScanHunter.exe` をそのまま開く。署名していないので、初回は「WindowsによってPCが保護されました」と出る。「詳細情報」→「実行」で開ける。「スマート アプリ コントロール」がオンの PC では、署名のないアプリは開けない（アプリごとの許可もできない）
 - **Mac（Apple シリコン、macOS 14 以降）**: zip を開いて「Scan Hunter」をアプリケーションに入れる。公証していないので初回は止められる。システム設定 › プライバシーとセキュリティ で「このまま開く」を押す。ローカルネットワークの許可を求められたら許可する
 
@@ -21,7 +23,7 @@ Canon GX7130 用のスキャンアプリ。Windows と Mac の両方で、同じ
 
 起動すると、サイズ・面・色・保存形式・ファイル名を1回だけ聞く（前回の設定が選ばれている）。Enter でそのまま始められる。要らなければ「次からも起動時に聞く」を外す。
 
-初回だけ、右のいちばん下の「スキャナーとアプリの設定」で IP アドレスを入れて「接続」（または「LANから探す」）を押す。あとは右側を上から順に進める。次にする段が開いて枠が付き、次に押すボタンに色が付く。終わった段は1行にたたまれ、見出しを押すと開く。「スキャン」と「保存」のボタンは手順の下にいつも見える。
+初回だけ、右のいちばん下の「スキャナーとアプリの設定」で IP アドレスを入れて「接続」（または「LANから探す」で出たスキャナーを選ぶ）。あとは右側を上から順に進める。次にする段が開いて枠が付き、次に押すボタンに色が付く。終わった段は1行にたたまれ、見出しを押すと開く。「スキャン」と「保存」のボタンは手順の下にいつも見える。
 
 1. **設定**: サイズ・読み取り・色・解像度（標準は 600dpi）、ファイル名と保存先を選ぶ。上の設定ボタンでまとめて選んでもよい
 2. **スキャン**: 接続から何枚目を読んでいるかまで、進み具合が出る
@@ -60,10 +62,10 @@ WEBSCAN_SCANNER=10.0.0.3 dotnet run --project src/ScanHunter.Web   # 手元で�
 packaging/server/build.sh                                         # サーバーに入れる一式を作る
 ```
 
-サーバーに入れるときと更新するときは、サーバーで次を実行する（`0.2.0` は入れたい版。`ScanHunter.Web.csproj` の `Version` を上げて main にマージすると、GitHub Actions が Releases に置く）。
+サーバーに入れるときと更新するときは、サーバーで次を実行する（`0.2.1` は入れたい版。`ScanHunter.Web.csproj` の `Version` を上げて main にマージすると、GitHub Actions が Releases に置く）。
 
 ```sh
-mkdir -p ~/webscan-setup && curl -fL https://github.com/nk7-jp/scan-hunter/releases/download/webscan-v0.2.0/nk7-webscan.tar.gz | tar -xz --recursive-unlink -C ~/webscan-setup && sudo ~/webscan-setup/nk7-webscan/setup.sh
+mkdir -p ~/webscan-setup && curl -fL https://github.com/nk7-jp/scan-hunter/releases/download/webscan-v0.2.1/nk7-webscan.tar.gz | tar -xz --recursive-unlink -C ~/webscan-setup && sudo ~/webscan-setup/nk7-webscan/setup.sh
 ```
 
 `setup.sh --remove` で外す。データは `/var/lib/nk7-webscan`、保存したファイルはその中の `scans`。
@@ -78,7 +80,7 @@ dotnet test                               # テスト（実機は不要。疑似
 packaging/build-mac.sh                    # Mac 版の .app を artifacts/ に作る
 ```
 
-新しい版を出すには、`ScanHunter.App.csproj` の `Version` を上げて main にマージする。GitHub Actions がビルドして、Windows 版、Mac 版の順に Releases に置く（同じ版がすでにあれば何もしない）。アプリは起動時と6時間ごとに最新の Release の `.json` を確かめ、SHA-256 が合ったときだけ入れ替える。画面を出さずに更新するには `ScanHunter --update`。
+新しい版を出すには、`ScanHunter.App.csproj` の `Version` を上げて main にマージする。GitHub Actions がビルドして、Windows 版、Mac 版の順に Releases に置く（同じ版がすでにあれば何もしない）。アプリは起動時と6時間ごとに最新の Release の `.json` を確かめ、署名と SHA-256 が合ったときだけ入れ替える。署名は `packaging/sign.py` が、GitHub の Secrets の `UPDATE_SIGNING_KEY` で付ける。画面を出さずに更新するには `ScanHunter --update`。
 
 | 場所 | 内容 |
 | --- | --- |

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using ScanHunter.App.Services;
 
 namespace ScanHunter.Tests;
@@ -43,11 +44,44 @@ public sealed class UpdaterTests : IDisposable
 
     public void Dispose() { _http.Close(); Directory.Delete(_dir, true); }
 
-    private Updater Make(string current = "0.1.9") => new(new Uri(_root), Version.Parse(current), Exe, "ScanHunter.exe");
+    private Updater Make(string current = "0.1.9") => new(new Uri(_root), Version.Parse(current), Exe, "ScanHunter.exe", PublicKey);
 
-    private void Publish(string version, string? sha = null) => _json = $$"""
-        {"version":"{{version}}","sha256":"{{sha ?? Convert.ToHexStringLower(SHA256.HashData(_file))}}"}
-        """;
+    private static readonly ECDsa Key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    internal static readonly string PublicKey = Convert.ToBase64String(Key.ExportSubjectPublicKeyInfo());
+
+    private void Publish(string version, string? sha = null, string signedAs = "ScanHunter.exe", ECDsa? key = null) =>
+        _json = Manifest(version, sha ?? Convert.ToHexStringLower(SHA256.HashData(_file)), signedAs, key);
+
+    internal static string Manifest(string version, string sha, string signedAs, ECDsa? key = null)
+    {
+        var sig = (key ?? Key).SignData(Encoding.UTF8.GetBytes($"ScanHunter\n{signedAs}\n{version}\n{sha}"), HashAlgorithmName.SHA256);
+        return JsonSerializer.Serialize(new { version, sha256 = sha, sig = Convert.ToBase64String(sig) });
+    }
+
+    [Fact]
+    public async Task 署名が合わない更新は受け付けない()
+    {
+        using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var cases = new Action[]
+        {
+            () => Publish("0.2.0", key: other),
+            () => Publish("0.2.0", signedAs: "ScanHunter-Mac.zip"), // 別のファイルの署名の使い回し
+            () => { Publish("0.2.0"); _json = _json!.Replace("0.2.0", "0.3.0"); },
+            () => { Publish("0.2.0"); _json = _json!.Replace("\"sig\":\"", "\"sig\":\"!"); },
+            () => { Publish("0.2.0"); _json = _json!.Replace("\"sig\"", "\"other\""); },
+        };
+        foreach (var c in cases) { c(); await Assert.ThrowsAsync<UpdateException>(() => Make().CheckAsync()); }
+        Publish("0.2.0");
+        Assert.NotNull(await Make().CheckAsync());
+        await Assert.ThrowsAsync<UpdateException>(() => new Updater(new Uri(_root), new Version(0, 1, 9), Exe, "ScanHunter.exe", "").CheckAsync());
+    }
+
+    [Fact]
+    public void 署名の道具で作った署名を確かめられる()
+    {
+        // packaging/sign.py の keygen と manifest で作ったもの（鍵は捨てた）
+        Assert.True(Updater.Verify("MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE7PURpV9hl/9SWlHDAaJkYYwiBp6DfvX/2FHtWmlxmDA17Hgr1EPQ/Ilsh1QUNRpVHJGV9FQrGfA4KdZc0sUkgg==", "a.txt", "1.2.3", "98ea6e4f216f2fb4b69fff9b3a44842c38686ca685f3f55dc48c5d3fb1107be4", "j5P3odDVtUlH0QcUZEY4F2xST89PAVl8bW0oiU3x88C/5sLjaCjRoShpYKQku0SwkZfrXVOcN5I4uU2yW/tqhg=="));
+    }
 
     [Theory]
     [InlineData("0.1.10", true)] // 文字の順ではなく数で比べる

@@ -19,8 +19,14 @@ jobs:
       - run: dotnet publish src/ScanHunter.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish
       # 古い版（0.0.1）が、上でできた版に自分で入れ替わることを確かめる。
       # 1つにまとめた exe の中の並びが同じだと見つからない失敗があるので、デバッグ情報を入れて中身をずらす
-      - run: dotnet publish src/ScanHunter.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=embedded -p:Version=0.0.1 -p:UpdateFeed=http://127.0.0.1:8123/ -o old
+      # 署名は試験用の鍵で付ける（本物の鍵は使わない）
+      - run: pip install cryptography==51.0.1 cffi==2.1.1 pycparser==3.13
+      - run: |
+          $pub = python packaging/sign.py keygen "$env:RUNNER_TEMP/test-key.pem"
+          dotnet publish src/ScanHunter.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=embedded -p:Version=0.0.1 -p:UpdateFeed=http://127.0.0.1:8123/ "-p:UpdateKey=$pub" -o old
       - run: python packaging/test-update.py old/ScanHunter.exe publish/ScanHunter.exe
+        env:
+          UPDATE_SIGNING_KEY_FILE: ${{ runner.temp }}/test-key.pem
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: ScanHunter-Windows, path: publish/ScanHunter.exe, if-no-files-found: error }
   mac:
@@ -34,8 +40,12 @@ jobs:
       # 実行権限を残すため、.app は先に zip にする
       - run: ditto -c -k --keepParent "artifacts/Scan Hunter.app" ScanHunter-Mac.zip
       # 古い版（0.0.1）が、上でできた版に自分で入れ替わることを確かめる
-      - run: packaging/build-mac.sh old -p:Version=0.0.1 -p:UpdateFeed=http://127.0.0.1:8123/
-      - run: python3 packaging/test-update.py "old/Scan Hunter.app" ScanHunter-Mac.zip "artifacts/Scan Hunter.app"
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install cryptography==51.0.1 cffi==2.1.1 pycparser==3.13
+          pub="$("$RUNNER_TEMP/venv/bin/python" packaging/sign.py keygen "$RUNNER_TEMP/test-key.pem")"
+          packaging/build-mac.sh old -p:Version=0.0.1 -p:UpdateFeed=http://127.0.0.1:8123/ "-p:UpdateKey=$pub"
+          UPDATE_SIGNING_KEY_FILE="$RUNNER_TEMP/test-key.pem" "$RUNNER_TEMP/venv/bin/python" packaging/test-update.py "old/Scan Hunter.app" ScanHunter-Mac.zip "artifacts/Scan Hunter.app"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: ScanHunter-Mac, path: ScanHunter-Mac.zip, if-no-files-found: error }
   webscan:
@@ -66,6 +76,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: ScanHunter-Windows, path: dist }
+      - run: pip install cryptography==51.0.1 cffi==2.1.1 pycparser==3.13
       - id: publish
         run: |
           tag="v$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' src/ScanHunter.App/ScanHunter.App.csproj)"
@@ -78,6 +89,8 @@ jobs:
           fi
         env:
           GH_TOKEN: ${{ github.token }}
+          # 更新の情報に付ける署名の鍵。アプリに入れた公開鍵と対になっている
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
   release-mac:
     if: needs.release-windows.outputs.tag != ''
     needs: [mac, release-windows]
@@ -88,6 +101,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: ScanHunter-Mac, path: dist }
+      - run: pip install cryptography==51.0.1 cffi==2.1.1 pycparser==3.13
       # アプリは .json を見て更新を知らせるので、本体のあとに置く
       - run: |
           packaging/write-manifest.sh "${TAG#v}" dist/ScanHunter-Mac.zip
@@ -95,6 +109,7 @@ jobs:
           gh release upload "$TAG" dist/ScanHunter-Mac.zip.json
         env:
           GH_TOKEN: ${{ github.token }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           TAG: ${{ needs.release-windows.outputs.tag }}
   # webscan の版は別に数える。アプリは「最新の Release」を見て更新するので、こちらは最新にしない
   release-webscan:

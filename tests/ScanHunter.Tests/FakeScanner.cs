@@ -15,6 +15,8 @@ internal sealed class FakeScanner : IDisposable
     public List<XElement> Requests { get; } = [];
     public string AdfState { get; set; } = "ScannerAdfLoaded";
     public string? AdfStateAfterScan { get; init; }
+    /// <summary>能力の応答を、ふつうと違うものに変える</summary>
+    public Func<string, string> EditCapabilities { get; init; } = s => s;
     public bool Cancelled { get; private set; }
 
     public FakeScanner(params byte[][] pages)
@@ -37,7 +39,7 @@ internal sealed class FakeScanner : IDisposable
             HttpListenerContext c;
             try { c = await _http.GetContextAsync(); } catch (Exception) { return; }
             var (method, path) = (c.Request.HttpMethod, c.Request.Url!.AbsolutePath);
-            if (path == "/eSCL/ScannerCapabilities") Reply(c, 200, "text/xml", Encoding.UTF8.GetBytes(Capabilities()));
+            if (path == "/eSCL/ScannerCapabilities") Reply(c, 200, "text/xml", Encoding.UTF8.GetBytes(EditCapabilities(Capabilities())));
             else if (path == "/eSCL/ScannerStatus") Reply(c, 200, "text/xml", Encoding.UTF8.GetBytes(Status()));
             else if (path == "/eSCL/ScanJobs" && method == "POST")
             {

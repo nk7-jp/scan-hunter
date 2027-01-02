@@ -5,7 +5,10 @@ namespace ScanHunter.Core.Scanning;
 
 public sealed class ScanException(string message, Exception? inner = null) : Exception(message, inner);
 
-public sealed record FoundScanner(string Name, string Host, int Port, string RootUrl);
+public sealed record FoundScanner(string Name, string Host, int Port, string RootUrl)
+{
+    public string Address => Port == 80 ? Host : $"{Host}:{Port}";
+}
 
 /// <summary>読み取り元（原稿台・ADF片面・ADF両面）ごとに選べる範囲。長さは 1/300 インチ。</summary>
 public sealed record SourceCaps(int MaxWidth, int MaxHeight, IReadOnlyList<int> Resolutions);
@@ -40,6 +43,11 @@ public sealed record ScannerStatus(bool Busy, bool FeederLoaded);
 public sealed class ScannerClient(Uri baseUri)
 {
     private const int UnitsPerInch = 300;
+
+    /// <summary>1回のスキャンで受け取る上限。ふつうの使い方では届かない大きさにしてある</summary>
+    internal int MaxPages { get; init; } = 500;
+    internal long MaxPageBytes { get; init; } = 200L << 20;
+    internal long MaxTotalBytes { get; init; } = 4L << 30;
 
     public Uri BaseUri { get; } = baseUri;
 
@@ -83,13 +91,17 @@ public sealed class ScannerClient(Uri baseUri)
         lock (found) return found.Values.OrderBy(f => f.Name).ToList();
     }
 
-    private EsclClient NewClient(CancellationToken ct) => new(BaseUri) { CancelToken = ct };
+    private EsclClient NewClient(CancellationToken ct) => new(BaseUri)
+    {
+        CancelToken = ct,
+        SecurityPolicy = BaseUri.Scheme == "https" ? EsclSecurityPolicy.ClientRequireTrustedCertificate : EsclSecurityPolicy.None,
+    };
 
     public async Task<ScannerInfo> GetInfoAsync(CancellationToken ct = default)
     {
         EsclCapabilities caps;
         try { caps = await Guard(() => NewClient(ct).GetCapabilities(), ct); }
-        catch (ScanException e) when (e.InnerException is HttpRequestException { StatusCode: null } or OperationCanceledException)
+        catch (ScanException e) when (e.InnerException is HttpRequestException { StatusCode: null } or OperationCanceledException && !IsCertificateError(e.InnerException))
         {
             // スリープ中の本体は最初の呼びかけに間に合わないことがあるので、1回だけやり直す
             await Task.Delay(1000, ct);
@@ -117,6 +129,7 @@ public sealed class ScannerClient(Uri baseUri)
                 foreach (var dpi in new[] { 75, 100, 150, 200, 300, 400, 600, 1200 })
                     if (dpi >= r.Min && dpi <= r.Max && (r.Step <= 1 || (dpi - r.Min) % r.Step == 0)) res.Add(dpi);
         }
+        res.RemoveWhere(r => r is < 50 or > 2400);
         if (res.Count == 0) res.Add(300);
         return new SourceCaps(c.MaxWidth.Value, c.MaxHeight.Value, res.ToList());
     }
@@ -124,8 +137,7 @@ public sealed class ScannerClient(Uri baseUri)
     /// <summary>不具合を調べるときに見る、本体の応答そのまま。</summary>
     public async Task<string> GetRawCapabilitiesAsync(CancellationToken ct = default)
     {
-        using var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true };
-        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 4 << 20 };
         return await Guard(() => http.GetStringAsync(BaseUri.ToString().TrimEnd('/') + "/ScannerCapabilities", ct), ct);
     }
 
@@ -160,15 +172,19 @@ public sealed class ScannerClient(Uri baseUri)
         progress?.Invoke(new($"スキャンを始めています…（{how}・{request.XResolution}dpi）", $"スキャンを始めました（{how}・{request.XResolution}dpi）"));
         var job = await Guard(() => client.CreateScanJob(request), ct);
         var finished = false;
+        long total = 0;
         try
         {
             for (var i = 0; ; i++)
             {
+                if (i >= MaxPages) throw new ScanException($"{MaxPages}ページを超えたので、スキャンを止めました。");
                 // ADF に何枚あるかは、終わるまで分からない
                 var what = !feeder ? "原稿台" : !duplex ? $"ADF {i + 1}枚目" : $"ADF {i / 2 + 1}枚目の{(i % 2 == 0 ? "表" : "裏")}";
                 progress?.Invoke(new($"{what}を読み取っています…", $"{what}を読み取りました"));
                 var doc = await Guard(() => client.NextDocument(job), ct);
                 if (doc?.Data is not { Length: > 0 }) break;
+                total += doc.Data.Length;
+                if (doc.Data.Length > MaxPageBytes || total > MaxTotalBytes) throw new ScanException("届いたデータが大きすぎるので、スキャンを止めました。");
                 yield return new ScannedPage(doc.Data, doc.ContentType ?? "image/jpeg", request.XResolution, duplex && i % 2 == 1, feeder);
                 if (!feeder) break;
             }
@@ -258,9 +274,21 @@ public sealed class ScannerClient(Uri baseUri)
         {
             throw new ScanException($"スキャナーが要求を受け付けませんでした（HTTP {(int)code}）。", e);
         }
+        catch (Exception e) when (IsCertificateError(e))
+        {
+            throw new ScanException("スキャナーの証明書を確かめられないので、つなぎませんでした。https:// を付けずに、IPアドレスだけを入れてください。", e);
+        }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException)
         {
             throw new ScanException("スキャナーにつながりません。電源とIPアドレスを確認してください。", e);
         }
+        catch (Exception e)
+        {
+            // 応答の形がおかしいときの失敗は、XML・数字・空の応答などで種類がばらばらなので、まとめて受ける
+            throw new ScanException("スキャナーからの応答を読めませんでした。もう一度試してください。", e);
+        }
     }
+
+    private static bool IsCertificateError(Exception? e) =>
+        e is HttpRequestException && (e.InnerException ?? e).GetBaseException() is System.Security.Authentication.AuthenticationException;
 }

@@ -4,10 +4,13 @@
 """
 import functools, hashlib, http.server, json, pathlib, subprocess, sys, threading, time
 
+import sign  # 古い版は、試験用の鍵の公開鍵（-p:UpdateKey）で作っておく。秘密の鍵は UPDATE_SIGNING_KEY_FILE
+
 target, asset = (pathlib.Path(p).resolve() for p in sys.argv[1:3])
 new_app = pathlib.Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else asset
 inner = "Contents/MacOS/ScanHunter.dll" if target.suffix == ".app" else ""
 sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+key = sign.load_key()
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -17,7 +20,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return super().do_GET()
         if self.path != f"/latest/download/{asset.name}.json":
             return self.send_error(404)
-        body = json.dumps({"version": "9.9.9", "sha256": sha(asset)}).encode()
+        body = json.dumps(sign.manifest(key, "9.9.9", asset.name, sha(asset))).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

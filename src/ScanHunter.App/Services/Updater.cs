@@ -4,7 +4,9 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace ScanHunter.App.Services;
 
@@ -21,7 +23,8 @@ public sealed class UpdateException(string message, Exception? inner = null) : E
 /// <param name="current">いまの版</param>
 /// <param name="target">入れ替える場所。Windows は exe、Mac は .app。開発中など入れ替えられないときは null</param>
 /// <param name="assetName">この OS 用のファイル名</param>
-public sealed class Updater(Uri releases, Version current, string? target, string assetName)
+/// <param name="publicKey">更新の情報（.json）の署名を確かめる公開鍵（P-256、SPKI の base64）</param>
+public sealed partial class Updater(Uri releases, Version current, string? target, string assetName, string publicKey)
 {
     private static readonly HttpClient Http = CreateClient();
     private static readonly TimeSpan Stall = TimeSpan.FromSeconds(30);
@@ -34,10 +37,10 @@ public sealed class Updater(Uri releases, Version current, string? target, strin
     public static Updater Default()
     {
         var assembly = typeof(Updater).Assembly;
-        var feed = assembly.GetCustomAttributes<AssemblyMetadataAttribute>().First(a => a.Key == "UpdateFeed").Value!;
+        string Meta(string key) => assembly.GetCustomAttributes<AssemblyMetadataAttribute>().First(a => a.Key == key).Value ?? "";
         var mac = OperatingSystem.IsMacOS();
-        return new Updater(new Uri(feed), Normalize(assembly.GetName().Version!), mac ? MacBundle() : WindowsExe(),
-            mac ? "ScanHunter-Mac.zip" : "ScanHunter.exe");
+        return new Updater(new Uri(Meta("UpdateFeed")), Normalize(assembly.GetName().Version!), mac ? MacBundle() : WindowsExe(),
+            mac ? "ScanHunter-Mac.zip" : "ScanHunter.exe", Meta("UpdateKey"));
     }
 
     // 1つの exe にまとめた版だけが対象。dotnet run で動かしたときは、部品が別のファイルになっている
@@ -71,10 +74,14 @@ public sealed class Updater(Uri releases, Version current, string? target, strin
             if (res.StatusCode == HttpStatusCode.NotFound) return null;
             res.EnsureSuccessStatusCode();
             using var json = JsonDocument.Parse(await res.Content.ReadAsStringAsync(cts.Token));
-            var version = Normalize(Version.Parse(json.RootElement.GetProperty("version").GetString()!));
+            var text = json.RootElement.GetProperty("version").GetString()!;
+            if (!VersionText().IsMatch(text)) throw new FormatException();
+            var version = Normalize(Version.Parse(text));
             if (version <= current) return null;
             var sha256 = json.RootElement.GetProperty("sha256").GetString()!;
-            if (sha256.Length != 64) throw new FormatException();
+            if (!Sha256Text().IsMatch(sha256)) throw new FormatException();
+            if (!Verify(publicKey, assetName, text, sha256, json.RootElement.GetProperty("sig").GetString()!))
+                throw new UpdateException("更新の情報の署名を確かめられませんでした。今の版のまま使えます。");
             return new AppUpdate(version, new Uri(releases, $"download/v{version}/{assetName}"), sha256);
         }
         catch (HttpRequestException e) when (e.StatusCode is { } code)
@@ -89,6 +96,22 @@ public sealed class Updater(Uri releases, Version current, string? target, strin
         {
             throw new UpdateException("更新の情報を読み取れませんでした。", e);
         }
+    }
+
+    [GeneratedRegex(@"^\d{1,6}(\.\d{1,6}){1,3}\z")] private static partial Regex VersionText();
+    [GeneratedRegex(@"^[0-9a-fA-F]{64}\z")] private static partial Regex Sha256Text();
+
+    /// <summary>署名の対象は "ScanHunter\n&lt;ファイル名&gt;\n&lt;版&gt;\n&lt;SHA-256 の小文字&gt;"。packaging/sign.py と同じ。</summary>
+    internal static bool Verify(string publicKey, string assetName, string version, string sha256, string signature)
+    {
+        try
+        {
+            using var key = ECDsa.Create();
+            key.ImportSubjectPublicKeyInfo(Convert.FromBase64String(publicKey), out _);
+            return key.KeySize == 256 && key.VerifyData(Encoding.UTF8.GetBytes($"ScanHunter\n{assetName}\n{version}\n{sha256.ToLowerInvariant()}"),
+                Convert.FromBase64String(signature), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        }
+        catch (Exception e) when (e is FormatException or CryptographicException) { return false; }
     }
 
     /// <summary>となりに新しい版を置く。いまの版にはまだ触らない。</summary>

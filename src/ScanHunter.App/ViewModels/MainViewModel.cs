@@ -124,17 +124,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             foreach (var f in await ScannerClient.DiscoverAsync(TimeSpan.FromSeconds(4))) Found.Add(f);
-            ScannerStatus = Found.Count == 0 ? "見つかりませんでした。IPアドレスを入れてください。" : $"{Found.Count}台見つかりました";
+            ScannerStatus = Found.Count == 0 ? "見つかりませんでした。IPアドレスを入れてください。" : $"{Found.Count}台見つかりました。使うスキャナーを押してください。";
         }
         catch (ScanException e) { ScannerStatus = e.Message; }
         finally { IsConnecting = false; }
-        if (Found.Count == 1) await UseFoundAsync(Found[0]);
     }
 
     [RelayCommand]
     private async Task UseFoundAsync(FoundScanner f)
     {
-        Host = f.Port == 80 ? f.Host : $"{f.Host}:{f.Port}";
+        Host = f.Address;
         if (f.RootUrl.Trim('/') is var root && root != "eSCL") Host += "/" + root;
         Found.Clear();
         await ConnectAsync();
@@ -446,10 +445,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ScanSteps.Add(new ScanStep(Message) { Mark = count == 0 ? "✕" : "✓" });
         }
         catch (OperationCanceledException) { FinishStep("✕"); Message = $"中止しました（{count}ページは残っています）。"; }
-        catch (Exception e) when (e is ScanException or InvalidDataException or IOException)
+        catch (Exception e)
         {
+            // ここで受けないとアプリごと落ちて、まだ保存していないページが消える
             FinishStep("✕");
-            Message = e.Message + (count > 0 ? $"（届いた{count}ページは残っています）" : "");
+            Message = (e is ScanException or InvalidDataException or IOException ? e.Message : $"スキャンの途中で失敗しました（{e.GetType().Name}）。") + (count > 0 ? $"（届いた{count}ページは残っています）" : "");
             ScanSteps.Add(new ScanStep(Message) { Mark = "✕" });
         }
         finally

@@ -4,6 +4,9 @@ namespace ScanHunter.Core.Imaging;
 
 internal static class Pixels
 {
+    private const int MinSide = 8;
+    private const long MaxPixels = 300_000_000; // A3 を 1200dpi で読んでも収まる
+
     public static SKImageInfo Info(int w, int h) => new(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque);
 
     public static SKBitmap Decode(byte[] data)
@@ -11,7 +14,14 @@ internal static class Pixels
         using var codec = SKCodec.Create(new SKMemoryStream(data))
                           ?? throw new InvalidDataException("スキャナーから届いた画像を読めませんでした。");
         var info = Info(codec.Info.Width, codec.Info.Height);
-        var bmp = new SKBitmap(info);
+        if (info.Width < MinSide || info.Height < MinSide || (long)info.Width * info.Height > MaxPixels)
+            throw new InvalidDataException($"スキャナーから届いた画像の大きさがおかしいため、読めませんでした（{info.Width}×{info.Height}）。");
+        var bmp = new SKBitmap();
+        if (!bmp.TryAllocPixels(info))
+        {
+            bmp.Dispose();
+            throw new InvalidDataException("メモリーが足りないため、スキャナーから届いた画像を開けませんでした。");
+        }
         var result = codec.GetPixels(info, bmp.GetPixels());
         if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
         {

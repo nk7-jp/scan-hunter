@@ -297,4 +297,37 @@ public class ImagingTests
         using var o = PageRenderer.Render(b, 100, PageAnalyzer.Analyze(b, 100, A4), new Corrections(), OutputColor.BlackWhite, 0);
         Assert.Subset(new HashSet<SKColor> { SKColors.Black, SKColors.White }, o.Pixels.ToHashSet());
     }
+
+    [Theory]
+    [InlineData(1, 500)]
+    [InlineData(500, 1)]
+    public void 小さすぎる画像は断る(int w, int h)
+    {
+        using var b = new SKBitmap(w, h);
+        using var png = b.Encode(SKEncodedImageFormat.Png, 100);
+        Assert.Throws<InvalidDataException>(() => PageRenderer.Decode(png.ToArray()));
+    }
+
+    [Fact]
+    public void 大きすぎる画像は開く前に断る()
+    {
+        using var b = TestPages.New(50, 50, 75, SKColors.White);
+        var jpeg = TestPages.Jpeg(b);
+        // SOF0 の中の縦と横だけを 65000 に書き換える
+        var at = Enumerable.Range(0, jpeg.Length - 1).First(i => jpeg[i] == 0xFF && jpeg[i + 1] is 0xC0 or 0xC2 && jpeg[i] == 0xFF);
+        (jpeg[at + 5], jpeg[at + 6], jpeg[at + 7], jpeg[at + 8]) = (0xFD, 0xE8, 0xFD, 0xE8);
+        Assert.Contains("65000", Assert.Throws<InvalidDataException>(() => PageRenderer.Decode(jpeg)).Message);
+    }
+
+    [Theory]
+    [InlineData(8, 8, 2400)]
+    [InlineData(8, 3000, 2400)]
+    [InlineData(3000, 8, 600)]
+    [InlineData(8, 8, 50)]
+    public void 極端な形の画像でも調べられる(int w, int h, int dpi)
+    {
+        using var b = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        b.Erase(SKColors.Gray);
+        foreach (var feeder in new[] { false, true }) PageAnalyzer.Analyze(b, dpi, Paper.All[0], feeder);
+    }
 }
